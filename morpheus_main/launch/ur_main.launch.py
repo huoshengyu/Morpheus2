@@ -19,6 +19,7 @@
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
+    GroupAction,
     IncludeLaunchDescription,
     OpaqueFunction,
 )
@@ -27,7 +28,7 @@ from launch.substitutions import (
     LaunchConfiguration,
     PathJoinSubstitution,
 )
-from launch_ros.actions import Node
+from launch_ros.actions import Node, PushRosNamespace
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -47,6 +48,7 @@ def launch_setup(context):
 
     # MoveIt & Collision arguments
     collision = LaunchConfiguration("collision").perform(context)
+    collision_haptics = LaunchConfiguration("collision_haptics").perform(context).lower() == "true"
     launch_rviz = LaunchConfiguration("launch_rviz").perform(context)
 
     # Determine arm and gripper group names
@@ -163,9 +165,31 @@ def launch_setup(context):
         control_nodes.append(moveit_node)
         control_nodes.append(collision_node)
 
-    nodes_to_start = [
-        ur_control_node,
-    ] + control_nodes
+    # 4. Haptic Feedback (if requested)
+    if collision_haptics:
+        haptics_node = IncludeLaunchDescription(
+            launch_description_source=PythonLaunchDescriptionSource(
+                PathJoinSubstitution(
+                    [FindPackageShare("morpheus_haptics"), "launch", "collision_send.launch.py"]
+                )
+            ),
+            launch_arguments={
+                "mock_mode": "true" if use_mock_hardware.perform(context).lower() == "true" else "false",
+                "arm_type": ur_type,
+                "contact_topic": "collision/yaw/contact",
+                "joint_state_topic": "joint_states",
+            }.items(),
+        )
+        control_nodes.append(haptics_node)
+
+    nodes_to_start = [ur_control_node]
+    if control_nodes:
+        nodes_to_start.append(
+            GroupAction([
+                PushRosNamespace(ur_type),
+                *control_nodes,
+            ])
+        )
 
     return nodes_to_start
 
@@ -244,6 +268,11 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "collision",
             description="Whether or not to use collision detection.",
+            default_value="false",
+        ),
+        DeclareLaunchArgument(
+            "collision_haptics",
+            description="Whether to activate serial haptic feedback on collisions.",
             default_value="false",
         ),
         DeclareLaunchArgument(

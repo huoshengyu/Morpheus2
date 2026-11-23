@@ -204,8 +204,11 @@ def launch_setup(context):
                 ])
             ),
             launch_arguments={
+                'namespace': robot_name,
                 'mock_mode': 'true' if use_mock_hardware else 'false',
                 'arm_type': robot_model,
+                'contact_topic': 'collision/yaw/contact',
+                'joint_state_topic': 'joint_states',
             }.items(),
         )
         control_nodes.append(haptics_node)

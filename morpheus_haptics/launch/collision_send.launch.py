@@ -16,24 +16,83 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # ---------------------------------------------------------------------------
 
-import os
-import sys
-
-import launch
-import launch_ros.actions
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 
 
 def generate_launch_description():
-    ld = launch.LaunchDescription([
-        launch_ros.actions.Node(
-            package='morpheus_haptics',
-            executable='collision_serial',
-            name='collision_serial',
-            output='screen'
-        )
-    ])
-    return ld
+    declared_arguments = [
+        DeclareLaunchArgument(
+            'namespace',
+            default_value='',
+            description='Namespace for the node and topics',
+        ),
+        DeclareLaunchArgument(
+            'serial_port',
+            default_value='/dev/arduino',
+            description='Path to serial device for haptic feedback microcontroller',
+        ),
+        DeclareLaunchArgument(
+            'baud_rate',
+            default_value='115200',
+            description='Serial communication baud rate',
+        ),
+        DeclareLaunchArgument(
+            'mock_mode',
+            default_value='false',
+            description='Run in mock mode without physical serial hardware',
+        ),
+        DeclareLaunchArgument(
+            'arm_type',
+            default_value='vx300s',
+            description='Manipulator model type (e.g. vx300s, ur5e)',
+        ),
+        DeclareLaunchArgument(
+            'protocol',
+            default_value='csv',
+            description='Haptic device protocol (csv for morpheus_haptic_driver, band for vibro_serial)',
+        ),
+        DeclareLaunchArgument(
+            'contact_topic',
+            default_value='collision/yaw/contact',
+            description='Contact information topic from morpheus_collision',
+        ),
+        DeclareLaunchArgument(
+            'joint_state_topic',
+            default_value='joint_states',
+            description='Joint states topic for posture filtering',
+        ),
+        DeclareLaunchArgument(
+            'threshold_distance',
+            default_value='0.07',
+            description='Proximity distance threshold in meters to trigger haptic feedback',
+        ),
+        DeclareLaunchArgument(
+            'filter_sleep_state',
+            default_value='true',
+            description='Suppress haptic feedback when manipulator is parked in sleep posture',
+        ),
+    ]
 
+    collision_serial_node = Node(
+        package='morpheus_haptics',
+        executable='collision_serial',
+        name='collision_serial',
+        namespace=LaunchConfiguration('namespace'),
+        parameters=[{
+            'serial_port': LaunchConfiguration('serial_port'),
+            'baud_rate': LaunchConfiguration('baud_rate'),
+            'mock_mode': LaunchConfiguration('mock_mode'),
+            'arm_type': LaunchConfiguration('arm_type'),
+            'protocol': LaunchConfiguration('protocol'),
+            'contact_topic': LaunchConfiguration('contact_topic'),
+            'joint_state_topic': LaunchConfiguration('joint_state_topic'),
+            'threshold_distance': LaunchConfiguration('threshold_distance'),
+            'filter_sleep_state': LaunchConfiguration('filter_sleep_state'),
+        }],
+        output='screen',
+    )
 
-if __name__ == '__main__':
-    generate_launch_description()
+    return LaunchDescription(declared_arguments + [collision_serial_node])

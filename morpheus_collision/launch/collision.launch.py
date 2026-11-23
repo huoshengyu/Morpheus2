@@ -16,15 +16,20 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # ---------------------------------------------------------------------------
 
+import os
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterFile
 from launch.substitutions import LaunchConfiguration
 
 
 def launch_setup(context):
+    robot_name = LaunchConfiguration('robot_name').perform(context)
     robot_desc = LaunchConfiguration('robot_description').perform(context)
     robot_desc_semantic = LaunchConfiguration('robot_description_semantic').perform(context)
+    kinematics_file = LaunchConfiguration('kinematics_file').perform(context)
 
     node_params = [
         {'arm_group': LaunchConfiguration('arm_group').perform(context)},
@@ -36,16 +41,24 @@ def launch_setup(context):
         {'planning_scene_service': LaunchConfiguration('planning_scene_service').perform(context)},
         {'attached_collision_object_topic': LaunchConfiguration('attached_collision_object_topic').perform(context)},
         {'collision_object_topic': LaunchConfiguration('collision_object_topic').perform(context)},
+        {'octomap_resolution': 0.1},
     ]
 
     if robot_desc:
         node_params.append({'robot_description': robot_desc})
     if robot_desc_semantic:
         node_params.append({'robot_description_semantic': robot_desc_semantic})
+    if kinematics_file and os.path.exists(kinematics_file):
+        node_params.append(ParameterFile(kinematics_file, allow_substs=True))
+
+    base_ns = context.launch_configurations.get('ros_namespace', '').strip('/')
+    clean_robot_name = robot_name.strip('/')
+    node_ns = clean_robot_name if (clean_robot_name and clean_robot_name != base_ns) else None
 
     collision_node = Node(
         package='morpheus_collision',
         executable='collision',
+        namespace=node_ns,
         output='screen',
         parameters=node_params,
     )
@@ -54,6 +67,11 @@ def launch_setup(context):
 
 def generate_launch_description():
     declared_arguments = [
+        DeclareLaunchArgument(
+            name='robot_name',
+            default_value='',
+            description='Name / namespace of the robot',
+        ),
         DeclareLaunchArgument(
             name='arm_group',
             default_value='arm',
@@ -108,6 +126,11 @@ def generate_launch_description():
             name='robot_description_semantic',
             default_value='',
             description='Direct SRDF XML string (optional override)',
+        ),
+        DeclareLaunchArgument(
+            name='kinematics_file',
+            default_value='',
+            description='Path to kinematics.yaml configuration file',
         ),
     ]
 

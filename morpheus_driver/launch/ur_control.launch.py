@@ -26,6 +26,7 @@ from launch.actions import (
     IncludeLaunchDescription,
     OpaqueFunction,
     ExecuteProcess,
+    GroupAction,
 )
 from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import AnyLaunchDescriptionSource
@@ -65,7 +66,8 @@ def launch_setup(context):
     tool_tcp_port = LaunchConfiguration("tool_tcp_port")
     update_rate_config_file = LaunchConfiguration("update_rate_config_file")
     
-    robot_namespace = PushRosNamespace(robot_name.perform(context))
+    clean_robot_name = robot_name.perform(context).strip('/')
+    robot_namespace = PushRosNamespace(f"/{clean_robot_name}" if clean_robot_name else "")
 
     # ---------------------------------------------------------------------------
     # 1. Controller Manager (ros2_control Node)
@@ -330,7 +332,7 @@ def launch_setup(context):
         trajectory_until_node,
     ] + controller_spawners + ee_nodes
 
-    return nodes_to_start
+    return [GroupAction(nodes_to_start)]
 
 
 def generate_launch_description():

@@ -210,7 +210,7 @@ public:
             shared_from_this(), robot_description_topic_, "planning_scene_monitor");
         // Start the PlanningSceneMonitor
         planning_scene_monitor_->startStateMonitor(joint_states_topic_, attached_collision_object_topic_); // Get robot state updates from move group
-        planning_scene_monitor_->startWorldGeometryMonitor(collision_object_topic_, planning_scene_world_topic_); // Get world geometry updates from move group
+        planning_scene_monitor_->startWorldGeometryMonitor(collision_object_topic_, planning_scene_world_topic_, false); // Get world geometry updates from move group (octomap monitor disabled)
         planning_scene_monitor_->startSceneMonitor(planning_scene_topic_); // Get planning scene updates from move group
         // Ensure the PlanningSceneMonitor is ready
         planning_scene_monitor_->requestPlanningSceneState(planning_scene_service_);

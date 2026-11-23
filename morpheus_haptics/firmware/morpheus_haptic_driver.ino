@@ -19,17 +19,19 @@
 #include <Wire.h>
 #include <SparkFun_I2C_Mux_Arduino_Library.h>
 #include <Sparkfun_DRV2605L.h>
+
 SFE_HMD_DRV2605L HMD[8];
-QWIICMUX muxX;  // for MUX_X (0x70)
-QWIICMUX muxZ;  // for MUX_Z (0x71)
-#define MUX_X 0x70 // wrist and lower forearm address
-#define MUX_Z 0x71 // upper forearm and upper arm address 
+QWIICMUX muxX;  // for MUX_X (0x70) - wrist and lower forearm
+QWIICMUX muxZ;  // for MUX_Z (0x71) - upper forearm and upper arm
+#define MUX_X 0x70
+#define MUX_Z 0x71
+
 unsigned long lastActivationTime = 0;
 
-int wristZ[] = {2, 3, 4, 6}; //wrist vibration motors
-int lfz[]    = {0, 1, 5, 7};  //lower forearm vibration motors
-int ufz[]    = {0, 3, 6, 7};//upper forearm vibration motors
-int uaz[]    = {1, 2, 4, 5};  //upperarm vibration motors
+int wristZ[] = {2, 3, 4, 6};  // wrist vibration motors
+int lfz[]    = {0, 1, 5, 7};  // lower forearm vibration motors
+int ufz[]    = {0, 3, 6, 7};  // upper forearm vibration motors
+int uaz[]    = {1, 2, 4, 5};  // upper arm vibration motors
 
 int stepIndexZ = 0;
 int revstepIndexZ = 3;
@@ -39,34 +41,53 @@ unsigned long activationTimesZ[8] = {0};
 bool deactivatedZ[8] = {true, true, true, true, true, true, true, true};
 unsigned long channelInterval = 30;
 unsigned long channelDuration = 100;
-uint8_t muxAddress = MUX_X;  // Declare global variable
+uint8_t muxAddress = MUX_X;
 
+const unsigned long TIMEOUT_MS = 300;
+unsigned long lastCommandMs = 0;
+bool motorsActive = false;
 
+const int BUFFER_SIZE = 64;
+char serialBuffer[BUFFER_SIZE];
+int bufferLength = 0;
+
+void selectChannels(uint8_t i, uint8_t muxAddress);
+void setupMotor(uint8_t i, uint8_t muxAddress);
+void singleActuator(uint8_t i, uint8_t muxAddress);
+void disableotherchannel(uint8_t muxAddress);
+void deactivateOtherMotors(uint8_t activeCh, uint8_t muxAddr);
+void stopAllMotors();
+void handleFeedback(char mode, float x, float y, float z);
+void handleZfeedback(char mode, float x);
+void processSerialLine(const char* line);
+int selectMotor(char mode, char axis, bool positive);
 
 void setup() {
-  Serial.begin(9600);
-  digitalWrite(42, HIGH);     // now this is safe  disableotherchannel(0x71);
-  digitalWrite(43, HIGH);     // now this is safe  disableotherchannel(0x71);
-  digitalWrite(44, HIGH);     // now this is safe  disableotherchannel(0x71);
-  digitalWrite(45, HIGH);     // now this is safe  disableotherchannel(0x71);
+  // Standardized high-speed serial baud rate for low-latency ROS 2 haptic cues
+  Serial.begin(115200);
+
+  // Address line setup for multiplexers
+  digitalWrite(42, HIGH);
+  digitalWrite(43, HIGH);
+  digitalWrite(44, HIGH);
+  digitalWrite(45, HIGH);
 
   Wire.begin();
 
   if (!muxX.begin(MUX_X)) {
-    Serial.println("Failed to init MUX_X");
+    Serial.println("Failed to init MUX_X (0x70)");
     while (1);
   }
   if (!muxZ.begin(MUX_Z)) {
-    Serial.println("Failed to init MUX_Z");
+    Serial.println("Failed to init MUX_Z (0x71)");
     while (1);
   }  
   for (int i = 0; i < 8; i++) {
-      setupMotor(i, MUX_X);
-      setupMotor(i, MUX_Z);
-    }
+    setupMotor(i, MUX_X);
+    setupMotor(i, MUX_Z);
+  }
   stopAllMotors();  // Clean initial shutdown
 }
-
 
 void selectChannels(uint8_t i, uint8_t muxAddress) {
   Wire.beginTransmission(muxAddress);
@@ -83,31 +104,31 @@ void setupMotor(uint8_t i, uint8_t muxAddress) {
   HMD[i].Library(6);
 }
 
-void singleActuator(uint8_t i,uint8_t muxAddress){
-  if (i>7) return;
+void singleActuator(uint8_t i, uint8_t muxAddress) {
+  if (i > 7) return;
   Wire.beginTransmission(muxAddress);
-  Wire.write(1<<i);
+  Wire.write(1 << i);
   Wire.endTransmission();
 }
 
-void disableotherchannel(uint8_t muxAddress){
+void disableotherchannel(uint8_t muxAddress) {
   Wire.beginTransmission(muxAddress);
   Wire.write(0);
   Wire.endTransmission();
 }
+
 void deactivateOtherMotors(uint8_t activeCh, uint8_t muxAddr) {
   for (int i = 0; i < 8; i++) {
     if (i == activeCh) continue;
-
     singleActuator(i, muxAddr);
     HMD[i].RTP(0);
     HMD[i].stop();
     HMD[i].Mode(0x00);
   }
 }
+
 void stopAllMotors() {
   for (int i = 0; i < 8; i++) {
-    // Select motor i on both MUX_X and MUX_Z to ensure full shutdown
     singleActuator(i, MUX_X);
     HMD[i].stop();
     HMD[i].Mode(0x00);  // Standby mode
@@ -117,77 +138,78 @@ void stopAllMotors() {
     HMD[i].Mode(0x00);
     deactivatedZ[i] = true;
   }
-
-  // Finally, disable all mux outputs
   disableotherchannel(MUX_X);
   disableotherchannel(MUX_Z);
 }
 
-void disableActuator(uint8_t i,uint8_t muxAddress){
-  Wire.beginTransmission(muxAddress);
-  Wire.write(0<<i);
-  Wire.endTransmission();
-}
+void processSerialLine(const char* line) {
+  if (line[0] == '0') {
+    stopAllMotors();
+    lastMode = '0';
+    motorsActive = false;
+    return;
+  }
 
-void simulActuate(uint8_t i, uint8_t j, uint8_t muxAddress) {
-  Wire.beginTransmission(muxAddress);
-  Wire.write((1 << i) | (1 << j));
-  Wire.endTransmission();
-}
+  if (line[0] >= '1' && line[0] <= '4') {
+    char incoming = line[0];
+    const char* comma1 = strchr(line + 1, ',');
+    if (!comma1) return;
+    const char* comma2 = strchr(comma1 + 1, ',');
+    if (!comma2) return;
 
+    float x = atof(comma1 + 1);
+    float y = atof(comma2 + 1);
+    const char* comma3 = strchr(comma2 + 1, ',');
+    float z = comma3 ? atof(comma3 + 1) : 0.0;
 
-void loop() {
-  if (Serial.available() > 0) {
-    char incoming = Serial.read();
-
-    if (incoming >= '1' && incoming <= '4') {
-      while (!Serial.available()) delay(10);
-
-      String pos_data = Serial.readStringUntil('\n');
-      int firstComma = pos_data.indexOf(',');
-      int secondComma = pos_data.indexOf(',', firstComma + 1);
-      if (firstComma == -1 || secondComma == -1) {
-        Serial.println("Malformed data: " + pos_data);
-        return;
-      }
-
-      float x = pos_data.substring(0, firstComma).toFloat();
-      float y = pos_data.substring(firstComma + 1, secondComma).toFloat();
-      float z = pos_data.substring(secondComma + 1).toFloat();
-
-      Serial.print("X: "); Serial.print(z);
-      Serial.print(" | Y: "); Serial.print(y);
-      Serial.print(" | Z: "); Serial.println(x);
-      if (incoming != lastMode) {
-        stopAllMotors();
-
-        lastMode = incoming;
-      }
-      handleFeedback(incoming, x, y, z);
-    } else {
-      stopAllMotors(); // Unknown command
+    if (incoming != lastMode) {
+      stopAllMotors();
+      lastMode = incoming;
     }
+    lastCommandMs = millis();
+    motorsActive = true;
+    handleFeedback(incoming, x, y, z);
   }
 }
 
+void loop() {
+  while (Serial.available() > 0) {
+    char c = Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (bufferLength > 0) {
+        serialBuffer[bufferLength] = '\0';
+        processSerialLine(serialBuffer);
+        bufferLength = 0;
+      }
+    } else if (bufferLength < BUFFER_SIZE - 1) {
+      serialBuffer[bufferLength++] = c;
+    } else {
+      bufferLength = 0; // buffer overflow reset
+    }
+  }
+
+  // Safety watchdog: stop motors if no packet received within TIMEOUT_MS
+  if (motorsActive && (millis() - lastCommandMs > TIMEOUT_MS)) {
+    stopAllMotors();
+    lastMode = '0';
+    motorsActive = false;
+  }
+}
 
 void handleFeedback(char mode, float x, float y, float z) {
-  if (mode == '1' || mode == '2'){
+  if (mode == '1' || mode == '2') {
     disableotherchannel(MUX_Z);
     muxAddress = MUX_X;
   }
-  if (mode == '3' || mode == '4'){
+  if (mode == '3' || mode == '4') {
     disableotherchannel(MUX_X);
     muxAddress = MUX_Z;
-
   }
 
   float absX = abs(x), absY = abs(y), absZ = abs(z);
-  bool x_in_range = (absX < 0.05 && absX >= 0.01);
-  bool y_in_range = (absY < 0.05 && absY >= 0.01);
-  bool z_in_range = (absZ < 0.05 && absZ >= 0.01);
-
-
+  bool x_in_range = (absX < 0.07 && absX >= 0.005);
+  bool y_in_range = (absY < 0.07 && absY >= 0.005);
+  bool z_in_range = (absZ < 0.07 && absZ >= 0.005);
 
   if (x_in_range || y_in_range || z_in_range) {
     float minDist = 1.0;
@@ -202,14 +224,13 @@ void handleFeedback(char mode, float x, float y, float z) {
       singleActuator(ch, muxAddress);
       HMD[ch].Mode(0x05);
       HMD[ch].RTP(127);
-      deactivateOtherMotors(ch, muxAddress);  // ✅ NEW
+      deactivateOtherMotors(ch, muxAddress);
     } else if (axis == 'Y') {
       ch = selectMotor(mode, 'Y', z > 0);
       singleActuator(ch, muxAddress);      
       HMD[ch].Mode(0x05);
       HMD[ch].RTP(127);
-      deactivateOtherMotors(ch, muxAddress);  // ✅ NEW
-
+      deactivateOtherMotors(ch, muxAddress);
     } else if (axis == 'Z') {
       handleZfeedback(mode, x);
     }
@@ -218,27 +239,23 @@ void handleFeedback(char mode, float x, float y, float z) {
   }
 }
 
-
 void handleZfeedback(char mode, float x) {
-  if (mode == '1' || mode == '2'){
+  if (mode == '1' || mode == '2') {
     disableotherchannel(MUX_Z);
     muxAddress = MUX_X;
-
   }
-  if (mode == '3' || mode == '4'){
+  if (mode == '3' || mode == '4') {
     disableotherchannel(MUX_X);
     muxAddress = MUX_Z;
-
   }
 
   int* seqZ; 
-  
-    // Select sequence based on incoming mode
   if (mode == '1') seqZ = wristZ;
   else if (mode == '2') seqZ = lfz;
   else if (mode == '3') seqZ = ufz;
   else if (mode == '4') seqZ = uaz;
-  else return;  // invalid mode
+  else return;
+
   if (x > 0) {
     if (stepIndexZ < 4 && millis() - lastActivationTime >= channelInterval) {
       int ch = seqZ[stepIndexZ];
@@ -247,12 +264,9 @@ void handleZfeedback(char mode, float x) {
       HMD[ch].RTP(127);
       activationTimesZ[ch] = millis();
       deactivatedZ[ch] = false;
-      Serial.print("▶️ Z+ activated: "); Serial.println(ch);
-      stepIndexZ ++;
+      stepIndexZ++;
+      if (stepIndexZ >= 4) stepIndexZ = 0;
       lastActivationTime = millis();
-      if (stepIndexZ >= 4) stepIndexZ = 0;  // Optional: reset to loop
-      lastActivationTime = millis();
-      delay(10);
     }
 
     for (int i = 0; i < 4; i++) {
@@ -262,7 +276,6 @@ void handleZfeedback(char mode, float x) {
         HMD[ch].RTP(0);
         HMD[ch].stop();
         deactivatedZ[ch] = true;
-        Serial.print("🛑 Z+ deactivated: "); Serial.println(ch);
       }
     }
   } else {
@@ -273,12 +286,9 @@ void handleZfeedback(char mode, float x) {
       HMD[ch].RTP(127);
       activationTimesZ[ch] = millis();
       deactivatedZ[ch] = false;
-      Serial.print("▶️ Z- activated: "); Serial.println(ch);
-      revstepIndexZ --;
-      if (revstepIndexZ < 0) revstepIndexZ = 3;  // Optional: reset to loop
-
+      revstepIndexZ--;
+      if (revstepIndexZ < 0) revstepIndexZ = 3;
       lastActivationTime = millis();
-      delay(10);
     }
 
     for (int i = 3; i >= 0; i--) {
@@ -288,12 +298,10 @@ void handleZfeedback(char mode, float x) {
         HMD[ch].RTP(0);
         HMD[ch].stop();
         deactivatedZ[ch] = true;
-        Serial.print("🛑 Z- deactivated: "); Serial.println(ch);
       }
     }
   }
 }
-// === Mapping Motor Selection ===
 
 int selectMotor(char mode, char axis, bool positive) {
   if (mode == '1') {
@@ -309,5 +317,5 @@ int selectMotor(char mode, char axis, bool positive) {
     if (axis == 'Y') return positive ? 1 : 4;
     if (axis == 'Z') return positive ? 2 : 5;
   }
-  return 0; // default
+  return 0;
 }

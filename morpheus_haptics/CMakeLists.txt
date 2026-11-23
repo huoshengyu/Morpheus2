@@ -41,23 +41,15 @@ find_package(sensor_msgs REQUIRED)
 add_executable(collision_serial src/collision_serial.cpp)
 ament_target_dependencies(collision_serial rclcpp moveit_msgs sensor_msgs)
 
-add_executable(collision_simple src/collision_simple.cpp)
-ament_target_dependencies(collision_simple rclcpp moveit_msgs sensor_msgs geometry_msgs)
-
-add_executable(collision_haptics src/collision_haptics.cpp)
-ament_target_dependencies(collision_haptics rclcpp moveit_msgs sensor_msgs)
-
 # ------------------------------------------------------------------------------
 # Install Rules
 # ------------------------------------------------------------------------------
 install(TARGETS
   collision_serial
-  collision_simple
-  collision_haptics
   DESTINATION lib/${PROJECT_NAME}
 )
 
-install(DIRECTORY launch
+install(DIRECTORY launch firmware
   DESTINATION share/${PROJECT_NAME}
 )
 
