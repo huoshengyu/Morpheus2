@@ -19,6 +19,7 @@
 
 import csv
 import os
+import signal
 import subprocess
 import threading
 import time
@@ -30,16 +31,14 @@ from rclpy.time import Time
 from sensor_msgs.msg import JointState, Joy
 from std_msgs.msg import String, Bool, Float64, Float64MultiArray
 from geometry_msgs.msg import PoseStamped, TwistStamped, WrenchStamped
-import tf2_ros
-from tf2_ros.buffer import Buffer
-from tf2_ros.transform_listener import TransformListener
+from rosidl_runtime_py.utilities import get_message
 
 
 class DataRecorder(Node):
     """
     Streamlined ROS 2 Data Recorder for manual and bilateral teleoperation experiments.
-    Supports customizable topic recording, synchronized CSV export, TF tracking,
-    and optional rosbag2 capture.
+    Supports customizable topic recording, synchronized CSV export,
+    and optional rosbag2 capture with support for all-topic recording.
     """
     def __init__(self, node_name='data_recorder'):
         super().__init__(node_name)
@@ -48,45 +47,60 @@ class DataRecorder(Node):
         default_base_dir = os.path.expanduser('/root/ros2_ws/data')
         self.declare_parameter('base_dir', default_base_dir)
         self.declare_parameter('basename_topic', '/UCDsession/csv_basename')
-        self.declare_parameter('world_frame', 'base_link')
-        self.declare_parameter('ee_frame', 'tool0')
         self.declare_parameter('log_rate_hz', 20.0)
         self.declare_parameter('append', False)
         self.declare_parameter('flush_each_row', False)
-        self.declare_parameter('record_tf', True)
+        self.declare_parameter('record_csv', True)
         self.declare_parameter('record_bag', False)
+        self.declare_parameter('record_all_topics', False)
 
         # Customizable list of recorded ROS topics
-        default_topics = ['/joint_states', '/joy', 'collision/torques']
+        default_topics = ['/joint_states', '/joy', 'collision/torques', 'ee_pose']
         self.declare_parameter('recorded_topics', default_topics)
 
         self.base_dir = self.get_parameter('base_dir').value
         basename_topic = self.get_parameter('basename_topic').value
-        self.world_frame = self.get_parameter('world_frame').value
-        self.ee_frame = self.get_parameter('ee_frame').value
         log_rate_hz = self.get_parameter('log_rate_hz').value
         self.append = self.get_parameter('append').value
         self.flush_each_row = self.get_parameter('flush_each_row').value
-        self.record_tf = self.get_parameter('record_tf').value
+        self.record_csv = self.get_parameter('record_csv').value
         self.record_bag = self.get_parameter('record_bag').value
-        self.recorded_topics = list(self.get_parameter('recorded_topics').value)
+        self.record_all_topics = self.get_parameter('record_all_topics').value
+
+        raw_topics = self.get_parameter('recorded_topics').value
+        if isinstance(raw_topics, str):
+            import ast
+            try:
+                parsed = ast.literal_eval(raw_topics)
+                if isinstance(parsed, (list, tuple)):
+                    self.recorded_topics = [str(t).strip() for t in parsed if str(t).strip()]
+                else:
+                    self.recorded_topics = [str(parsed).strip()]
+            except Exception:
+                self.recorded_topics = [
+                    t.strip().strip("'\"") for t in raw_topics.strip("[]").split(",") if t.strip()
+                ]
+        elif isinstance(raw_topics, (list, tuple)):
+            self.recorded_topics = [str(t).strip() for t in raw_topics if str(t).strip()]
+        else:
+            self.recorded_topics = list(default_topics)
+
+        # Warning when neither recording format is enabled
+        if not self.record_csv and not self.record_bag:
+            self.get_logger().warn(
+                "Neither CSV nor rosbag2 recording is selected (record_csv=False, record_bag=False). "
+                "No data will be recorded!"
+            )
 
         os.makedirs(self.base_dir, exist_ok=True)
 
-        self.current_basename = "session_log"
+        self.start_time = self.get_clock().now()
+        self.current_basename = None
         self.is_recording = True
         self.csv_file = None
         self.csv_writer = None
         self.lock = threading.Lock()
         self.bag_process = None
-
-        # TF2 listener
-        if self.record_tf:
-            self.tf_buffer = Buffer()
-            self.tf_listener = TransformListener(self.tf_buffer, self)
-        else:
-            self.tf_buffer = None
-            self.tf_listener = None
 
         # Data cache for recorded topics
         self.data_cache: Dict[str, Any] = {}
@@ -109,87 +123,168 @@ class DataRecorder(Node):
         self.timer = self.create_timer(timer_period, self.log_tick)
 
         self.get_logger().info(
-            f"{node_name} initialized. Logging topics: {self.recorded_topics} to: {self.base_dir}"
+            f"{node_name} initialized. Logging mode: [CSV={self.record_csv}, Bag={self.record_bag}, AllTopics={self.record_all_topics}]. Target dir: {self.base_dir}"
         )
 
+    def _discover_all_graph_topics(self):
+        """Query ROS graph and append discovered active topics."""
+        topic_types = self.get_topic_names_and_types()
+        for topic_name, type_list in topic_types:
+            if not type_list:
+                continue
+            # Skip internal daemon/parameter topics
+            if topic_name in ['/parameter_events', '/rosout']:
+                continue
+            if topic_name not in self.recorded_topics:
+                self.recorded_topics.append(topic_name)
+                if topic_name not in self.data_cache:
+                    self.data_cache[topic_name] = None
+
+    def _get_msg_type_for_topic(self, topic: str):
+        # 1. Query topic types from graph
+        topic_types = dict(self.get_topic_names_and_types())
+        if topic in topic_types and topic_types[topic]:
+            type_str = topic_types[topic][0]
+            try:
+                msg_cls = get_message(type_str)
+                if msg_cls is not None:
+                    return msg_cls
+            except Exception:
+                pass
+
+        # 2. Heuristic fallback
+        clean = topic.lower()
+        if 'joy' in clean:
+            return Joy
+        elif 'torque' in clean or 'joint' in clean:
+            return JointState
+        elif 'twist' in clean:
+            return TwistStamped
+        elif 'wrench' in clean:
+            return WrenchStamped
+        elif 'pose' in clean or 'target_frame' in clean:
+            return PoseStamped
+        elif 'commands' in clean:
+            return Float64MultiArray
+        elif 'distance' in clean:
+            return Float64
+        return JointState
+
     def _setup_topic_subscriptions(self):
-        """Create subscriptions with type inference based on topic naming conventions."""
+        """Create subscriptions for recorded topics."""
+        if self.record_all_topics:
+            self._discover_all_graph_topics()
+
         self.subs = []
         for topic in self.recorded_topics:
             clean_topic = topic.strip()
             if not clean_topic:
                 continue
 
-            # Determine appropriate message type
-            if 'joy' in clean_topic.lower():
-                msg_type = Joy
-            elif 'torque' in clean_topic.lower() or 'joint' in clean_topic.lower():
-                msg_type = JointState
-            elif 'twist' in clean_topic.lower():
-                msg_type = TwistStamped
-            elif 'wrench' in clean_topic.lower():
-                msg_type = WrenchStamped
-            elif 'pose' in clean_topic.lower() or 'target_frame' in clean_topic.lower():
-                msg_type = PoseStamped
-            elif 'commands' in clean_topic.lower():
-                msg_type = Float64MultiArray
-            elif 'distance' in clean_topic.lower():
-                msg_type = Float64
-            else:
-                msg_type = JointState
-
-            sub = self.create_subscription(
-                msg_type,
-                clean_topic,
-                lambda msg, t=clean_topic: self._generic_callback(t, msg),
-                10
-            )
-            self.subs.append(sub)
-            self.get_logger().info(f"Subscribed to topic '{clean_topic}' as {msg_type.__name__}")
+            msg_type = self._get_msg_type_for_topic(clean_topic)
+            try:
+                sub = self.create_subscription(
+                    msg_type,
+                    clean_topic,
+                    lambda msg, t=clean_topic: self._generic_callback(t, msg),
+                    10
+                )
+                self.subs.append(sub)
+                self.get_logger().info(f"Subscribed to topic '{clean_topic}' as {msg_type.__name__}")
+            except Exception as e:
+                self.get_logger().warn(f"Failed to subscribe to '{clean_topic}': {e}")
 
     def _generic_callback(self, topic: str, msg):
         self.data_cache[topic] = msg
 
     def init_csv_file(self):
-        with self.lock:
-            if self.csv_file:
-                self.csv_file.close()
+        # If record_all_topics is enabled, refresh discovered topics before opening file
+        if self.record_all_topics:
+            prev_count = len(self.recorded_topics)
+            self._discover_all_graph_topics()
+            if len(self.recorded_topics) > prev_count:
+                for topic in self.recorded_topics[prev_count:]:
+                    clean_topic = topic.strip()
+                    if not clean_topic:
+                        continue
+                    msg_type = self._get_msg_type_for_topic(clean_topic)
+                    try:
+                        sub = self.create_subscription(
+                            msg_type,
+                            clean_topic,
+                            lambda msg, t=clean_topic: self._generic_callback(t, msg),
+                            10
+                        )
+                        self.subs.append(sub)
+                        self.get_logger().info(f"Subscribed to discovered topic '{clean_topic}' as {msg_type.__name__}")
+                    except Exception as e:
+                        self.get_logger().warn(f"Failed to subscribe to '{clean_topic}': {e}")
 
-            csv_path = os.path.join(self.base_dir, f"{self.current_basename}.csv")
-            file_exists = os.path.isfile(csv_path)
-            mode = 'a' if self.append and file_exists else 'w'
-            self.csv_file = open(csv_path, mode=mode, newline='')
-            self.csv_writer = csv.writer(self.csv_file)
+        if self.record_csv:
+            with self.lock:
+                if self.csv_file:
+                    self.csv_file.close()
 
-            if mode == 'w':
-                header = ['timestamp']
-                if self.record_tf:
-                    header.extend([
-                        'ee_x', 'ee_y', 'ee_z',
-                        'ee_qx', 'ee_qy', 'ee_qz', 'ee_qw'
-                    ])
-                for topic in self.recorded_topics:
-                    col_name = topic.strip('/').replace('/', '_')
-                    header.append(col_name)
+                csv_path = os.path.join(self.base_dir, f"{self.current_basename}.csv")
+                file_exists = os.path.isfile(csv_path)
+                mode = 'a' if self.append and file_exists else 'w'
+                self.csv_file = open(csv_path, mode=mode, newline='')
+                self.csv_writer = csv.writer(self.csv_file)
 
-                self.csv_writer.writerow(header)
-                self.csv_file.flush()
+                if mode == 'w':
+                    header = ['timestamp']
+                    for topic in self.recorded_topics:
+                        col_name = topic.strip('/').replace('/', '_')
+                        header.append(col_name)
+
+                    self.csv_writer.writerow(header)
+                    self.csv_file.flush()
 
         # Start rosbag2 recording if requested
         if self.record_bag:
             self._start_bag_recording()
 
-    def _start_bag_recording(self):
+    def _stop_bag_recording(self):
         if self.bag_process:
-            self.bag_process.terminate()
+            try:
+                pgid = os.getpgid(self.bag_process.pid)
+                os.killpg(pgid, signal.SIGINT)
+                self.bag_process.wait(timeout=5.0)
+            except Exception:
+                try:
+                    self.bag_process.terminate()
+                except Exception:
+                    pass
             self.bag_process = None
 
+    def _start_bag_recording(self):
+        if not self.record_bag:
+            return
+
+        self._stop_bag_recording()
+
         bag_path = os.path.join(self.base_dir, f"{self.current_basename}_bag")
-        topics_to_bag = ['/tf', '/tf_static'] + self.recorded_topics
-        cmd = ['ros2', 'bag', 'record', '-o', bag_path] + topics_to_bag
+        if self.record_all_topics:
+            cmd = ['ros2', 'bag', 'record', '-a', '-o', bag_path]
+            self.get_logger().info(f"Started rosbag2 recording (all topics: -a) to {bag_path}")
+        else:
+            topics_to_bag = []
+            for t in self.recorded_topics:
+                t_clean = t.strip()
+                if t_clean and t_clean not in topics_to_bag:
+                    if not t_clean.startswith('/') and not t_clean.startswith('~'):
+                        t_clean = '/' + t_clean
+                    topics_to_bag.append(t_clean)
+            cmd = ['ros2', 'bag', 'record', '-o', bag_path, '--topics'] + topics_to_bag
+            self.get_logger().info(f"Started rosbag2 recording ({len(topics_to_bag)} topics: {topics_to_bag}) to {bag_path}")
+
         try:
-            self.bag_process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self.get_logger().info(f"Started rosbag2 recording to {bag_path}")
+            self.bag_process = subprocess.Popen(
+                cmd,
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
         except Exception as e:
             self.get_logger().error(f"Failed to start rosbag2: {e}")
 
@@ -229,38 +324,38 @@ class DataRecorder(Node):
             return ";".join(f"{v:.4f}" for v in msg.data)
         elif isinstance(msg, Float64):
             return f"{msg.data:.4f}"
+        elif isinstance(msg, String):
+            return msg.data.replace('\n', ' ')
+        elif isinstance(msg, Bool):
+            return str(msg.data)
+        elif hasattr(msg, 'data'):
+            data_val = getattr(msg, 'data')
+            if isinstance(data_val, (list, tuple)):
+                return ";".join(f"{v:.4f}" if isinstance(v, float) else str(v) for v in data_val)
+            return str(data_val).replace('\n', ' ')
         else:
-            return str(msg)
+            return str(msg).replace('\n', ' ').replace('\r', '')
 
     def log_tick(self):
         if not self.is_recording:
             return
 
+        if self.current_basename is None:
+            if (self.get_clock().now() - self.start_time).nanoseconds * 1e-9 < 1.0:
+                return
+            self.current_basename = "session_log"
+
+        if not self.record_csv:
+            return
+
         if self.csv_file is None:
             self.init_csv_file()
+            if self.csv_file is None:
+                return
 
         now = self.get_clock().now().nanoseconds * 1e-9
 
         row = [f"{now:.4f}"]
-
-        # Optional TF Lookup
-        if self.record_tf and self.tf_buffer:
-            ee_pos = [0.0, 0.0, 0.0]
-            ee_quat = [0.0, 0.0, 0.0, 1.0]
-            try:
-                tf = self.tf_buffer.lookup_transform(
-                    self.world_frame, self.ee_frame, Time()
-                )
-                trans = tf.transform.translation
-                rot = tf.transform.rotation
-                ee_pos = [trans.x, trans.y, trans.z]
-                ee_quat = [rot.x, rot.y, rot.z, rot.w]
-            except Exception:
-                pass
-            row.extend([
-                f"{ee_pos[0]:.4f}", f"{ee_pos[1]:.4f}", f"{ee_pos[2]:.4f}",
-                f"{ee_quat[0]:.4f}", f"{ee_quat[1]:.4f}", f"{ee_quat[2]:.4f}", f"{ee_quat[3]:.4f}"
-            ])
 
         # Formatted data for each configured topic
         for topic in self.recorded_topics:
@@ -278,9 +373,7 @@ class DataRecorder(Node):
             if self.csv_file:
                 self.csv_file.close()
                 self.csv_file = None
-        if self.bag_process:
-            self.bag_process.terminate()
-            self.bag_process = None
+        self._stop_bag_recording()
         super().destroy_node()
 
 

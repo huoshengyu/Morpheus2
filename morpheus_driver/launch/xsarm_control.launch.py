@@ -264,6 +264,23 @@ def launch_setup(context, *args, **kwargs):
     )
     nodes_to_start.append(spawn_inactive_controllers_node)
 
+    ee_pose_node = Node(
+        package='morpheus_driver',
+        executable='ee_pose_publisher.py',
+        name='ee_pose_publisher',
+        namespace=robot_name_launch_arg,
+        output='screen',
+        parameters=[
+            {
+                'world_frame': [robot_name_launch_arg, '/base_link'],
+                'ee_frame': [robot_name_launch_arg, '/ee_gripper_link'],
+                'publish_rate_hz': 50.0,
+                'pose_topic': 'ee_pose',
+            }
+        ],
+    )
+    nodes_to_start.append(ee_pose_node)
+
     return nodes_to_start
 
 

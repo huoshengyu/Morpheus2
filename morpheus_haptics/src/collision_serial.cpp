@@ -48,7 +48,7 @@ public:
     std::string port_name_{"/dev/arduino"};
     int baud_rate_{115200};
     std::string arm_type_{"vx300s"};
-    std::string protocol_{"csv"};
+    std::string protocol_{"sleeve"};
     double threshold_distance_{0.07};
     bool filter_sleep_state_{true};
 
@@ -92,7 +92,7 @@ public:
         this->declare_parameter("baud_rate", 115200);
         this->declare_parameter("mock_mode", false);
         this->declare_parameter("arm_type", std::string("vx300s"));
-        this->declare_parameter("protocol", std::string("csv"));
+        this->declare_parameter("protocol", std::string("sleeve"));
         this->declare_parameter("contact_topic", std::string("collision/yaw/contact"));
         this->declare_parameter("joint_state_topic", std::string("joint_states"));
         this->declare_parameter("threshold_distance", 0.07);

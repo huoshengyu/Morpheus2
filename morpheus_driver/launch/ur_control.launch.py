@@ -319,6 +319,21 @@ def launch_setup(context):
         }.items(),
     )
 
+    ee_pose_node = Node(
+        package="morpheus_driver",
+        executable="ee_pose_publisher.py",
+        name="ee_pose_publisher",
+        output="screen",
+        parameters=[
+            {
+                "world_frame": "base_link",
+                "ee_frame": "tool0",
+                "publish_rate_hz": 50.0,
+                "pose_topic": "ee_pose",
+            }
+        ],
+    )
+
     nodes_to_start = [
         robot_namespace,
         control_node,
@@ -330,6 +345,7 @@ def launch_setup(context):
         rsp,
         rviz_node,
         trajectory_until_node,
+        ee_pose_node,
     ] + controller_spawners + ee_nodes
 
     return [GroupAction(nodes_to_start)]

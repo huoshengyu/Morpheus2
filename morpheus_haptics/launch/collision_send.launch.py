@@ -51,8 +51,8 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'protocol',
-            default_value='csv',
-            description='Haptic device protocol (csv for morpheus_haptic_driver, band for vibro_serial)',
+            default_value='sleeve',
+            description='Haptic device protocol (sleeve for morpheus_haptic_driver, band for vibro_serial)',
         ),
         DeclareLaunchArgument(
             'contact_topic',

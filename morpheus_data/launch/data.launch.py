@@ -30,29 +30,29 @@ def generate_launch_description():
             description='Target directory for CSV and rosbag2 output',
         ),
         DeclareLaunchArgument(
-            'world_frame',
-            default_value='base_link',
-            description='World reference frame for end-effector pose tracking',
-        ),
-        DeclareLaunchArgument(
-            'ee_frame',
-            default_value='tool0',
-            description='End-effector frame for pose tracking',
-        ),
-        DeclareLaunchArgument(
             'log_rate_hz',
             default_value='20.0',
             description='Data logging frequency in Hz',
         ),
         DeclareLaunchArgument(
-            'record_tf',
+            'record_csv',
             default_value='true',
-            description='Whether to log end-effector TF poses to CSV',
+            description='Whether to log data to synchronized CSV',
         ),
         DeclareLaunchArgument(
             'record_bag',
             default_value='false',
             description='Whether to simultaneously record rosbag2',
+        ),
+        DeclareLaunchArgument(
+            'record_all_topics',
+            default_value='false',
+            description='Whether to record all available topics to CSV and rosbag2',
+        ),
+        DeclareLaunchArgument(
+            'recorded_topics',
+            default_value="['/joint_states', '/joy', 'collision/torques', 'ee_pose']",
+            description='List of topic names to record to CSV and rosbag2',
         ),
         DeclareLaunchArgument(
             'subject_id',
@@ -95,11 +95,11 @@ def generate_launch_description():
         parameters=[
             {
                 'base_dir': LaunchConfiguration('base_dir'),
-                'world_frame': LaunchConfiguration('world_frame'),
-                'ee_frame': LaunchConfiguration('ee_frame'),
                 'log_rate_hz': LaunchConfiguration('log_rate_hz'),
-                'record_tf': LaunchConfiguration('record_tf'),
+                'record_csv': LaunchConfiguration('record_csv'),
                 'record_bag': LaunchConfiguration('record_bag'),
+                'record_all_topics': LaunchConfiguration('record_all_topics'),
+                'recorded_topics': LaunchConfiguration('recorded_topics'),
                 'basename_topic': '/UCDsession/csv_basename',
             }
         ],
