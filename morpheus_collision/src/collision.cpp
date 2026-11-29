@@ -37,6 +37,7 @@
 #include <moveit/collision_detection/collision_env.hpp>
 #include <moveit/collision_detection/collision_tools.hpp>
 #include <morpheus_collision/collision_detector_allocator_hybrid.hpp>
+#include <morpheus_collision/marker_utils.hpp>
 
 // Messages
 #include <std_msgs/msg/string.hpp>
@@ -1196,20 +1197,7 @@ public:
             }
 
             double d = contact.depth; // get depth value for readibility
-
-            // Use depth value to calculate a color along the spectrum given
-            double color_d = std::max(0.0001, d); // Don't divide by 0
-            double color_proportion = std::max(0.0, std::min(1.0, 1 - 1.0 * std::sqrt(0.050 / color_d))); // Use depth to determine color. Increases with distance For collisions, red should max out around 50 mm from collision, and shouldn't decay too fast.
-            int color_index_1 = std::min(static_cast<int>(std::floor(color_proportion * colors.size())), static_cast<int>(colors.size()) - 1);
-            int color_index_2 = color_index_1 + 1;
-            double color_interp_factor = color_proportion * colors.size() - color_index_1;
-            std_msgs::msg::ColorRGBA color_1 = colors[color_index_1];
-            std_msgs::msg::ColorRGBA color_2 = colors[color_index_2];
-            std_msgs::msg::ColorRGBA color;
-            color.r = color_1.r * (1 - color_interp_factor) + color_2.r * color_interp_factor;
-            color.g = color_1.g * (1 - color_interp_factor) + color_2.g * color_interp_factor;
-            color.b = color_1.b * (1 - color_interp_factor) + color_2.b * color_interp_factor;
-            color.a = color_1.a * (1 - color_interp_factor) + color_2.a * color_interp_factor;
+            std_msgs::msg::ColorRGBA color = interpolateContactColor(d, colors);
 
             rclcpp::Duration lifetime(1,0); // Remain for n seconds and m nanoseconds, or until replaced
             

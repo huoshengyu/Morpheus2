@@ -51,10 +51,20 @@ def launch_setup(context):
     collision_haptics = LaunchConfiguration("collision_haptics").perform(context).lower() == "true"
     launch_rviz = LaunchConfiguration("launch_rviz").perform(context)
 
+    # Experiment & Recording arguments
+    spawner = LaunchConfiguration("spawner").perform(context).lower() == "true"
+    data = LaunchConfiguration("data").perform(context).lower() == "true"
+    ur_type_str = ur_type.perform(context)
+
     # Determine arm and gripper group names
     ee_str = ee_type.perform(context)
     arm_group = "arm" if ee_str else "ur_manipulator"
     gripper_group = "gripper"
+    initial_joint_controller = (
+        "forward_position_controller"
+        if controller in ["leader_follower", "factr"]
+        else "cartesian_motion_controller"
+    )
 
     # 1. Driver & Hardware Control
     ur_control_node = IncludeLaunchDescription(
@@ -67,6 +77,7 @@ def launch_setup(context):
             "ur_type": ur_type,
             "robot_ip": robot_ip,
             "ee_type": ee_type,
+            "initial_joint_controller": initial_joint_controller,
             "use_mock_hardware": use_mock_hardware,
             "use_sim_time": use_sim_time,
             "launch_rviz": launch_rviz,
@@ -165,7 +176,19 @@ def launch_setup(context):
         control_nodes.append(moveit_node)
         control_nodes.append(collision_node)
 
-    # 4. Haptic Feedback (if requested)
+    # 4. Spawner (Experiment objects)
+    if spawner:
+        spawner_node = IncludeLaunchDescription(
+            launch_description_source=PythonLaunchDescriptionSource(
+                PathJoinSubstitution(
+                    [FindPackageShare("morpheus_spawner"), "launch", "spawner.launch.py"]
+                )
+            ),
+            launch_arguments={"arm_group": arm_group}.items(),
+        )
+        control_nodes.append(spawner_node)
+
+    # 5. Haptic Feedback (if requested)
     if collision_haptics:
         haptics_node = IncludeLaunchDescription(
             launch_description_source=PythonLaunchDescriptionSource(
@@ -190,6 +213,22 @@ def launch_setup(context):
                 *control_nodes,
             ])
         )
+
+    # 6. Data Recording (if requested; kept in global namespace for /UCDsession topics)
+    if data:
+        recorded_topics_str = (
+            f"['/{ur_type_str}/joint_states', '/{ur_type_str}/joy', "
+            f"'/{ur_type_str}/collision/torques', '/{ur_type_str}/ee_pose']"
+        )
+        data_node = IncludeLaunchDescription(
+            launch_description_source=PythonLaunchDescriptionSource(
+                PathJoinSubstitution(
+                    [FindPackageShare("morpheus_data"), "launch", "data.launch.py"]
+                )
+            ),
+            launch_arguments={"recorded_topics": recorded_topics_str}.items(),
+        )
+        nodes_to_start.append(data_node)
 
     return nodes_to_start
 
@@ -279,6 +318,17 @@ def generate_launch_description():
             "launch_rviz",
             description="Whether to launch RViz visualization.",
             default_value="true",
+        ),
+        # Experiment & Logging arguments
+        DeclareLaunchArgument(
+            "spawner",
+            description="Whether to launch MoveIt collision object spawner.",
+            default_value="false",
+        ),
+        DeclareLaunchArgument(
+            "data",
+            description="Whether to launch morpheus_data recorder.",
+            default_value="false",
         ),
     ]
 

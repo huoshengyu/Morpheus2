@@ -47,7 +47,7 @@ def generate_launch_description():
         ),
         launch.actions.DeclareLaunchArgument(
             name='controller',
-            default_value='ps4'
+            default_value='gamepad'
         ),
         launch.actions.DeclareLaunchArgument(
             name='trajectory_haptics',
@@ -55,8 +55,8 @@ def generate_launch_description():
         ),
         launch_ros.actions.Node(
             package='morpheus_trajectory',
-            executable='serial_trajec_sender',
-            name='serial_trajec_sender',
+            executable='goal_vibration',
+            name='goal_vibration',
             output='screen',
             parameters=[
                 {
@@ -71,7 +71,7 @@ def generate_launch_description():
         ),
         launch_ros.actions.Node(
             package='morpheus_trajectory',
-            executable='morpheus_trajectory',
+            executable='visualization',
             name='trajectory',
             output='screen',
             parameters=[

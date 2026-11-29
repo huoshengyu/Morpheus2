@@ -16,23 +16,37 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # ---------------------------------------------------------------------------
 
-import os
-import sys
-
-import launch
-import launch_ros.actions
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 
 
 def generate_launch_description():
-    ld = launch.LaunchDescription([
-        launch_ros.actions.Node(
+    return LaunchDescription([
+        DeclareLaunchArgument(
+            'data_dir',
+            default_value='/root/ros2_ws/data',
+            description='Directory containing recorded CSV trial files',
+        ),
+        DeclareLaunchArgument(
+            'filename',
+            default_value='',
+            description='CSV filename or path to analyze',
+        ),
+        Node(
             package='morpheus_analysis',
             executable='morpheus_analysis',
             name='analysis_server',
-            output='screen'
-        )
+            output='screen',
+            parameters=[
+                {
+                    'data_dir': LaunchConfiguration('data_dir'),
+                    'filename': LaunchConfiguration('filename'),
+                }
+            ],
+        ),
     ])
-    return ld
 
 
 if __name__ == '__main__':

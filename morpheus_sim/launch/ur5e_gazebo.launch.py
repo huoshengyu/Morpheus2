@@ -31,11 +31,11 @@ def generate_launch_description():
     moveit_launch_file = PathJoinSubstitution([moveit_config_pkg_path, 'launch', 'ur_moveit.launch.py'])
     
     morpheus_sim_pkg_path = FindPackageShare('morpheus_sim')
-    controllers_file = PathJoinSubstitution([morpheus_sim_pkg_path, 'config', 'ur_controllers.yaml'])
+    controllers_file = PathJoinSubstitution([morpheus_sim_pkg_path, 'config', 'ur', 'ur5e', 'ur_controllers.yaml'])
     
     morpheus_description_pkg_path = FindPackageShare('morpheus_description')
     description_file = PathJoinSubstitution([morpheus_description_pkg_path, 'urdf', 'scenes', 'ur_endeffector.urdf.xacro'])
-    rviz_config_file = PathJoinSubstitution([morpheus_description_pkg_path, 'config', 'morpheus_ur5e.rviz'])
+    rviz_config_file = PathJoinSubstitution([morpheus_description_pkg_path, 'rviz', 'morpheus_ur5e.rviz'])
     
     initial_joint_controller = 'cartesian_compliance_controller'
     

@@ -57,85 +57,18 @@ class OnRobotGripperController(GripperActionController):
 
 
 def main(args=None):
+    controller = None
     try:
         rclpy.init(args=args)
-        
         controller = OnRobotGripperController()
-        
-        print("\n" + "="*50)
-        print("OnRobot Gripper Control Demo (Action-based)")
-        print("="*50 + "\n")
-        
-        wait_for_result = True
-        
-        # 1. Open gripper
-        print("[1] Opening gripper...")
-        goal_future = controller.open_gripper(velocity_factor=1.0, wait_for_result=wait_for_result)
-        while controller.waiting_for_result:
-            time.sleep(0.01)
-            rclpy.spin_once(controller)
-        time.sleep(0.5)
-        
-        # 2. Grip with specific effort
-        print("\n[2] Gripping object with 25N effort...")
-        goal_future = controller.grip_object(effort=25.0, velocity_factor=0.6, wait_for_result=wait_for_result)
-        while controller.waiting_for_result:
-            time.sleep(0.01)
-            rclpy.spin_once(controller)
-        time.sleep(0.5)
-        
-        # 3. Release
-        print("\n[3] Releasing object...")
-        goal_future = controller.open_gripper(velocity_factor=0.8, wait_for_result=wait_for_result)
-        while controller.waiting_for_result:
-            time.sleep(0.01)
-            rclpy.spin_once(controller)
-        time.sleep(0.5)
-        
-        # 4. Dynamic sequence: approach slowly, grip firmly
-        print("\n[4] Approach slowly then grip firmly...")
-        goal_future = controller.move_to_position(
-            0.5,
-            effort_factor=0.1,   # Light approach
-            velocity_factor=0.3, # Slow approach
-            wait_for_result=wait_for_result
-        )
-        while controller.waiting_for_result:
-            time.sleep(0.01)
-            rclpy.spin_once(controller)
-        time.sleep(0.5)
-        
-        goal_future = controller.move_to_position(
-            1.0,
-            effort_factor=0.2,   # Full grip
-            velocity_factor=0.8, # Faster close
-            wait_for_result=wait_for_result
-        )
-        while controller.waiting_for_result:
-            time.sleep(0.01)
-            rclpy.spin_once(controller)
-        time.sleep(0.5)
-        
-        # 5. Release
-        print("\n[5] Final release...")
-        goal_future = controller.move_to_position(
-            0.5,
-            effort_factor=0.1,   # Light approach
-            velocity_factor=0.3, # Slow approach
-            wait_for_result=wait_for_result
-        )
-        while controller.waiting_for_result:
-            time.sleep(0.01)
-            rclpy.spin_once(controller)
-        time.sleep(0.5)
-
-        print("\n" + "="*50)
-        print("  Demo Complete!")
-        print("="*50 + "\n")
-        
         rclpy.spin(controller)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    finally:
+        if controller is not None:
+            controller.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':

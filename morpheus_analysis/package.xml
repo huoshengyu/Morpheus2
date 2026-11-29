@@ -48,6 +48,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   <exec_depend>moveit_visual_tools</exec_depend>
   <exec_depend>moveit_msgs</exec_depend>
   <exec_depend>morpheus_msgs</exec_depend>
+  <test_depend>ament_cmake_pytest</test_depend>
   <export>
     <build_type>ament_cmake</build_type>
   </export>

@@ -1,4 +1,4 @@
-#! /usr/bin/env python3
+#!/usr/bin/env python3
 # ---------------------------------------------------------------------------
 # Morpheus2: ROS2 control and feedback for manual teleoperation research
 # Copyright (C) 2026 Brian Huo
@@ -17,174 +17,185 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # ---------------------------------------------------------------------------
 
+import argparse
+import csv
+import os
+import re
+from typing import Dict, List, Optional, Tuple
 
-import rospy
-import sensor_msgs.msg
-import matplotlib.pyplot as plt
-from mpl_toolkits.mplot3d import Axes3D
 import matplotlib.animation as animation
+import matplotlib.pyplot as plt
 import numpy as np
 from scipy.spatial.transform import Rotation as R
 
-import sys
 
-class Analysis():
+class Analysis:
+    """Offline analyzer and 3D visualizer for morpheus_data synchronized CSV logs."""
 
-    def __init__(self, filename = None):
-        self.title = None
-        self.column_labels = None
-        self.data = None
-        self.column_label_dict = None
+    def __init__(self, filename: Optional[str] = None, out_dir: str = '/root/ros2_ws/src/morpheus_analysis/analysis'):
         self.filename = filename
+        self.out_dir = out_dir
+        self.headers: List[str] = []
+        self.rows: List[Dict[str, str]] = []
+        self.timestamps: np.ndarray = np.array([], dtype=np.float64)
         if filename is not None:
             self.read(filename)
-        
 
-    def read(self, filename):
+    def read(self, filename: str) -> None:
         self.filename = filename
-        self.column_labels = np.genfromtxt(filename, delimiter=",", dtype='unicode', max_rows=1, autostrip=True)
-        print(self.column_labels)
-        self.column_label_dict = {}
-        for i in range(len(self.column_labels)):
-            self.column_label_dict[self.column_labels[i]] = i
-        self.data = np.array(np.genfromtxt(filename, delimiter=",", dtype='unicode', skip_header=1, autostrip=True, unpack=True))
+        with open(filename, 'r', newline='') as f:
+            reader = csv.DictReader(f)
+            self.headers = list(reader.fieldnames or [])
+            self.rows = list(reader)
 
-    def plot(self, save=False):
-        if self.data is None:
-            print("No data to plot! Run read(filename) first.")
+        if 'timestamp' in self.headers and self.rows:
+            t_raw = np.array([float(r['timestamp']) for r in self.rows if r.get('timestamp')], dtype=np.float64)
+            self.timestamps = t_raw - t_raw[0] if len(t_raw) > 0 else t_raw
+        else:
+            self.timestamps = np.arange(len(self.rows), dtype=np.float64)
+
+    @staticmethod
+    def _parse_joint_state_cell(cell: str) -> Tuple[List[float], List[float]]:
+        pos: List[float] = []
+        eff: List[float] = []
+        pos_match = re.search(r'pos:\[([^\]]*)\]', cell)
+        eff_match = re.search(r'eff:\[([^\]]*)\]', cell)
+        if pos_match and pos_match.group(1):
+            pos = [float(v) for v in pos_match.group(1).split(';') if v]
+        if eff_match and eff_match.group(1):
+            eff = [float(v) for v in eff_match.group(1).split(';') if v]
+        return pos, eff
+
+    @staticmethod
+    def _parse_pose_cell(cell: str) -> Optional[np.ndarray]:
+        if not cell:
+            return None
+        parts = [float(v) for v in cell.split(';') if v]
+        if len(parts) != 7:
+            return None
+        return np.array(parts, dtype=np.float64)
+
+    def plot(self, save: bool = False, show: bool = True) -> None:
+        if not self.rows:
+            print('No data rows to plot. Run read(filename) first.')
             return
-        
-        # Plot arbitrary data for sanity checking
-        column_numbers = range(12,16)
-        plt.figure("Columns " + str(list(column_numbers)))
-        t = self.data[0].astype(np.float64)
-        for i in column_numbers:
-            plt.plot(t, self.data[i].astype(np.float64))
-        plt.legend([self.column_labels[i] for i in column_numbers], bbox_to_anchor=(1.04, 0.5), loc="center left")
-        plt.tight_layout()
-        
-        # Plot distance to nearest collision
-        plt.figure("Distance to collision")
-        d = self.data[self.column_label_dict["nearest_collision_depth"]].astype(np.float64)
-        plt.plot(t, d)
 
-        # Plot joint states
-        plt.figure("Joint states")
-        joint_state_labels = [column_label for column_label in self.column_labels if "_joint" in column_label]
-        for label in joint_state_labels:
-            plt.plot(t, self.data[self.column_label_dict[label]].astype(np.float64))
-        plt.legend(joint_state_labels, bbox_to_anchor=(1.04, 0.5), loc="center left")
-        plt.tight_layout()
+        t = self.timestamps
+        animations = []
 
-        # Prepare functions for animated plot
-        def update_lines(step, data, plots):
-            for plot, datum in zip(plots, data):
-                plot.set_data(datum[:step,:2].T)
-                plot.set_3d_properties(datum[:step,2])
-            return plots
-        
-        def update_position_rotation(step, position_data_by_link, position_plots_by_link, rotation_matrices_by_link, rotation_plots_by_link):
-            # For each step, get all previous position data and get the current rotation vector
-            for position_plot, position_data, rotation_plots, rotation_matrices in zip(position_plots_by_link, position_data_by_link, rotation_plots_by_link, rotation_matrices_by_link):
-                position_plot.set_data(position_data[:step,:2].T)
-                position_plot.set_3d_properties(position_data[:step,2])
-                position_plot.set_color("black")
-                
-                # Get axis vectors of the effector frame. Note they must be additionally rotated to match the control scheme.
-                axis_vector_scale = 0.2
-                x_vector = np.array(rotation_matrices[step-1,:,1].T) * axis_vector_scale
-                y_vector = np.array(rotation_matrices[step-1,:,2].T) * axis_vector_scale
-                z_vector = np.array(-rotation_matrices[step-1,:,0].T) * axis_vector_scale
+        # 1. Plot scalar numeric columns (e.g., collision distance, goal cost)
+        scalar_cols = []
+        for col in self.headers:
+            if col == 'timestamp':
+                continue
+            sample = next((r[col] for r in self.rows if r.get(col)), '')
+            if sample:
+                try:
+                    float(sample)
+                    scalar_cols.append(col)
+                except ValueError:
+                    pass
 
-                x_vector_data = np.array([position_data[step-1], np.add(position_data[step-1], x_vector)])
-                y_vector_data = np.array([position_data[step-1], np.add(position_data[step-1], y_vector)])
-                z_vector_data = np.array([position_data[step-1], np.add(position_data[step-1], z_vector)])
+        if scalar_cols:
+            plt.figure('Scalar Metrics')
+            for col in scalar_cols:
+                vals = [float(r[col]) if r.get(col) else np.nan for r in self.rows[:len(t)]]
+                plt.plot(t[:len(vals)], vals, label=col)
+            plt.xlabel('Time (s)')
+            plt.legend(loc='best')
+            plt.tight_layout()
 
-                rotation_plots[0].set_data(x_vector_data[:,:2].T)
-                rotation_plots[0].set_3d_properties(x_vector_data[:,2])
-                rotation_plots[0].set_color("red")
+        # 2. Plot joint states (both modern pos:[...] and legacy *_joint columns)
+        joint_state_cols = [c for c in self.headers if c.endswith('joint_states')]
+        for col in joint_state_cols:
+            parsed = [self._parse_joint_state_cell(r.get(col, ''))[0] for r in self.rows]
+            max_joints = max((len(p) for p in parsed), default=0)
+            if max_joints > 0:
+                mat = np.full((len(parsed), max_joints), np.nan)
+                for idx, p in enumerate(parsed):
+                    mat[idx, :len(p)] = p
+                plt.figure(f'Joint Positions ({col})')
+                for j in range(max_joints):
+                    plt.plot(t[:len(mat)], mat[:, j], label=f'joint_{j}')
+                plt.xlabel('Time (s)')
+                plt.ylabel('Position (rad)')
+                plt.legend(loc='best')
+                plt.tight_layout()
 
-                rotation_plots[1].set_data(y_vector_data[:,:2].T)
-                rotation_plots[1].set_3d_properties(y_vector_data[:,2])
-                rotation_plots[1].set_color("green")
+        # 3. Plot 3D end-effector pose trajectory from ee_pose columns
+        ee_pose_cols = [c for c in self.headers if c.endswith('ee_pose')]
+        for col in ee_pose_cols:
+            poses = [self._parse_pose_cell(r.get(col, '')) for r in self.rows]
+            valid = [p for p in poses if p is not None]
+            if not valid:
+                continue
+            pose_arr = np.array(valid, dtype=np.float64)
+            step = max(1, len(pose_arr) // 200)
+            pose_arr = pose_arr[::step]
+            positions = pose_arr[:, :3]
+            quats = pose_arr[:, 3:]
 
-                rotation_plots[2].set_data(z_vector_data[:,:2].T)
-                rotation_plots[2].set_3d_properties(z_vector_data[:,2])
-                rotation_plots[0].set_color("blue")
+            fig = plt.figure(f'End-Effector Trajectory ({col})')
+            ax = fig.add_subplot(projection='3d')
+            pos_line = ax.plot([], [], [], color='black')[0]
+            axis_lines = [ax.plot([], [], [], color=c)[0] for c in ('red', 'green', 'blue')]
 
-            plots = [position_plots_by_link] + rotation_plots_by_link
-            return position_plots_by_link
+            margin = 0.05
+            ax.set_xlim(positions[:, 0].min() - margin, positions[:, 0].max() + margin)
+            ax.set_ylim(positions[:, 1].min() - margin, positions[:, 1].max() + margin)
+            ax.set_zlim(positions[:, 2].min() - margin, positions[:, 2].max() + margin)
+            ax.set_xlabel('X (m)')
+            ax.set_ylabel('Y (m)')
+            ax.set_zlabel('Z (m)')
 
-        # Set common info for plotting over time
-        step_size = 5
-        num_steps = len(self.data[0]) // step_size
-        links = ["tcp_link"]
+            rot_mats = R.from_quat(quats).as_matrix()
 
-        # Set info for plotting position over time
-        position_suffixes = ["_position_x", "_position_y", "_position_z"]
-        position_labels_by_link = [[link + suffix for suffix in position_suffixes] for link in links]
-        position_data_by_link = np.array([np.transpose([self.data[self.column_label_dict[label]].astype(np.float64) for label in position_labels]) for position_labels in position_labels_by_link])
+            def update_frame(frame_idx):
+                i = max(1, frame_idx + 1)
+                pos_line.set_data(positions[:i, 0], positions[:i, 1])
+                pos_line.set_3d_properties(positions[:i, 2])
+                origin = positions[i - 1]
+                scale = 0.05
+                for axis_idx, line in enumerate(axis_lines):
+                    end = origin + rot_mats[i - 1, :, axis_idx] * scale
+                    seg = np.vstack([origin, end])
+                    line.set_data(seg[:, 0], seg[:, 1])
+                    line.set_3d_properties(seg[:, 2])
+                return [pos_line, *axis_lines]
 
-        # Set info for plotting quaternion over time
-        quaternion_suffixes = ["_quaternion_x", "_quaternion_y", "_quaternion_z", "_quaternion_w"]
-        quaternion_labels_by_link = [[link + suffix for suffix in quaternion_suffixes] for link in links]
-        quaternion_data_by_link = np.array([np.transpose([self.data[self.column_label_dict[label]].astype(np.float64) for label in quaternion_labels]) for quaternion_labels in quaternion_labels_by_link])
+            ani = animation.FuncAnimation(fig, update_frame, frames=len(positions), interval=50, repeat=False)
+            animations.append(ani)
+            if save:
+                self.save_animation(ani, f'{col}.mp4')
 
-        # Get slice of data
-        position_data_by_link = position_data_by_link[:,::step_size,:]
-        quaternion_data_by_link = quaternion_data_by_link[:,::step_size,:]
+        if show:
+            plt.show()
+        else:
+            plt.close('all')
 
-        # Calculate directions of xyz axis lines
-        rotation_matrices_by_link = np.empty(shape=(len(links), num_steps, 3, 3), dtype=np.float64)
-        for i in range(len(links)):
-            rotation_matrices = np.empty(shape=(num_steps, 3, 3), dtype=np.float64)
-            for j in range(num_steps):
-                rotation = R.from_quat(quaternion_data_by_link[i,j])
-                rotation_matrices[j] = np.array(rotation.as_matrix())
-            rotation_matrices_by_link[i] = rotation_matrices
-
-        # Attaching 3D axis to the figure
-        fig = plt.figure("tcp_link position")
-        ax = fig.add_subplot(projection="3d")
-        
-        # Create lines initially without data
-        position_plots_by_link = [ax.plot([], [], [])[0] for _ in links]
-        rotation_plots_by_link = [[ax.plot([], [], [])[0] for i in range(3)] for _ in links]
-
-        # Setting the axes properties
-        # ax.set(xlim3d=(-1, 1), xlabel='X')
-        # ax.set(ylim3d=(-1, 1), ylabel='Y')
-        # ax.set(zlim3d=(-1, 1), zlabel='Z')
-        # Creating the Animation object
-        print("Creating animation")
-        ani = animation.FuncAnimation(
-            fig, update_position_rotation, num_steps, 
-                fargs=(position_data_by_link, 
-                position_plots_by_link, 
-                rotation_matrices_by_link, 
-                rotation_plots_by_link), 
-                interval=50, repeat_delay=0)
-        # Saving the Animation object
-        if save:
-            print("Saving animation")
-            self.save_animation(ani)
-
-        print("Showing plots")
-        plt.show()
-
-    def save_animation(self, ani):
-        savedir = "/root/catkin_ws/src/morpheus_analysis/analysis/"
+    def save_animation(self, ani: animation.FuncAnimation, out_name: str = 'trajectory.mp4') -> None:
+        os.makedirs(self.out_dir, exist_ok=True)
+        out_path = os.path.join(self.out_dir, out_name)
         writer = animation.FFMpegWriter(fps=10)
-        ani.save(savedir + "test.mp4", writer=writer)
-        return
+        ani.save(out_path, writer=writer)
+        print(f'Saved animation to {out_path}')
 
-        
 
-if __name__=="__main__":
+def main() -> None:
+    parser = argparse.ArgumentParser(description='Analyze and plot Morpheus2 CSV recordings.')
+    parser.add_argument('filename', help='Path to recorded CSV file')
+    parser.add_argument('--save', action='store_true', help='Save 3D animation as MP4')
+    parser.add_argument('--no-show', action='store_true', help='Skip interactive matplotlib window')
+    parser.add_argument(
+        '--out-dir',
+        default='/root/ros2_ws/src/morpheus_analysis/analysis',
+        help='Output directory for saved animations',
+    )
+    args = parser.parse_args()
 
-    filename = "/root/catkin_ws/src/morpheus_data/data/UR5e_simkeyhole_0_2024-03-12_16h49m22s.csv"
-    if len(sys.argv) > 1:
-        filename = sys.argv[1]
+    analysis = Analysis(args.filename, out_dir=args.out_dir)
+    analysis.plot(save=args.save, show=not args.no_show)
 
-    analysis = Analysis(filename)
-    analysis.plot(save=True)
+
+if __name__ == '__main__':
+    main()

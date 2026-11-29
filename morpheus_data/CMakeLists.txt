@@ -41,6 +41,11 @@ install(DIRECTORY launch
   DESTINATION share/${PROJECT_NAME}
 )
 
+if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_data_recorder test/test_data_recorder.py)
+endif()
+
 ament_export_dependencies(ament_cmake)
 ament_export_dependencies(rclpy)
 ament_export_dependencies(std_msgs)

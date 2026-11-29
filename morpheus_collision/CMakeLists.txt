@@ -138,7 +138,11 @@ ament_export_dependencies(${THIS_PACKAGE_INCLUDE_DEPENDS})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
-  find_package(ament_lint_auto REQUIRED)
+  ament_add_gtest(test_collision_markers test/test_collision_markers.cpp)
+  target_include_directories(test_collision_markers PRIVATE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  )
+  ament_target_dependencies(test_collision_markers std_msgs)
 endif()
 
 ament_package()

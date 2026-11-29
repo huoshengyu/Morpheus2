@@ -37,9 +37,10 @@
 #include <moveit/robot_model/robot_model.hpp>
 #include <moveit_visual_tools/moveit_visual_tools.h>
 // Geometry
-// #include <eigen_conversions/eigen_msg.hpp>
+#include <algorithm>
+#include <chrono>
 // Local Imports
-// #include "morpheus_teleop/button_mappings.h"
+#include "morpheus_teleop/button_mappings.hpp"
 
 static const std::string ROBOT_DESCRIPTION =
     "robot_description";  // name of the robot description (a param name, so it can be changed externally)
@@ -100,39 +101,60 @@ class TrajectoryNode : public rclcpp::Node
         Eigen::Affine3d nearest_;
         Eigen::Affine3d forward_;
         Eigen::Affine3d goal_;
-        std::size_t segment_index_;
+        std::size_t segment_index_{0};
         std::map<std::string, int> cntlr_;                           // Holds the controller button mappings
-        bool segment_swapped_;
+        bool segment_swapped_{false};
+        bool initialized_{false};
+        rclcpp::TimerBase::SharedPtr timer_;
 
-        TrajectoryNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions()) 
+        explicit TrajectoryNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions()) 
             : Node("morpheus_trajectory", options)
         {
-            // Initialize ROS node
+            auto declare_if_not_declared = [this](const std::string& name, const std::string& default_val) {
+                if (!this->has_parameter(name))
+                {
+                    this->declare_parameter(name, default_val);
+                }
+            };
+            declare_if_not_declared("arm_group", ARM_GROUP_DEFAULT);
+            declare_if_not_declared("gripper_group", GRIPPER_GROUP_DEFAULT);
+            declare_if_not_declared("mode", "cartesian");
+            declare_if_not_declared("controller", "gamepad");
+            declare_if_not_declared("goal/trajectory_name", "");
+            declare_if_not_declared("goal/name_vector", "");
 
-            // Get arm and gripper groups from ros server, if possible
-            if (this->get_parameter("~arm_group", arm_group_))
-            {
-                RCLCPP_INFO(this->get_logger(), "Using arm_group from parameter server");
-            }
-            else
-            {
-                arm_group_ = ARM_GROUP_DEFAULT;
-                RCLCPP_INFO(this->get_logger(), "Using ARM_GROUP_DEFAULT");
-            }
-            if (this->get_parameter("~gripper_group", gripper_group_))
-            {
-                RCLCPP_INFO(this->get_logger(), "Using gripper_group from parameter server");
-            }
-            else
-            {
-                gripper_group_ = GRIPPER_GROUP_DEFAULT;
-                RCLCPP_INFO(this->get_logger(), "Using GRIPPER_GROUP_DEFAULT");
-            }
+            arm_group_ = this->get_parameter("arm_group").as_string();
+            gripper_group_ = this->get_parameter("gripper_group").as_string();
+            mode_ = this->get_parameter("mode").as_string();
 
+            // Create trajectory msg publisher
+            trajectory_publisher_ = this->create_publisher<std_msgs::msg::String>("trajectory/msg", 1);
+
+            // Create guidance vector publishers
+            nearest_distance_publisher_ = this->create_publisher<std_msgs::msg::Float64>("trajectory/nearest/distance", 1);
+            nearest_direction_publisher_ = this->create_publisher<geometry_msgs::msg::Vector3>("trajectory/nearest/direction", 1);
+            forward_distance_publisher_ = this->create_publisher<std_msgs::msg::Float64>("trajectory/forward/distance", 1);
+            forward_direction_publisher_ = this->create_publisher<geometry_msgs::msg::Vector3>("trajectory/forward/direction", 1);
+            goal_distance_publisher_ = this->create_publisher<std_msgs::msg::Float64>("trajectory/goal/distance", 1);
+            goal_direction_publisher_ = this->create_publisher<geometry_msgs::msg::Vector3>("trajectory/goal/direction", 1);
+            goal_vector_publisher_ = this->create_publisher<geometry_msgs::msg::Vector3>("trajectory/goal/vector", 1);
+            // Create a marker array publisher for publishing shapes to Rviz
+            marker_array_publisher_ = this->create_publisher<visualization_msgs::msg::MarkerArray>("visualization_marker_array", 10);
+        }
+
+        std::shared_ptr<rclcpp::Node> initialize()
+        {
             // Instantiate PlanningSceneMonitor so existing PlanningScene can be found
             planning_scene_monitor_ = std::make_shared<planning_scene_monitor::PlanningSceneMonitor>(shared_from_this(), ROBOT_DESCRIPTION);
             planning_scene_monitor_->providePlanningSceneService();
-            
+
+            if (!planning_scene_monitor_->getRobotModel())
+            {
+                RCLCPP_ERROR(this->get_logger(),
+                    "Robot model not loaded in PlanningSceneMonitor. Ensure robot_description is available.");
+                return shared_from_this();
+            }
+
             // Instantiate a move group interface so a trajectory can be generated
             move_group_interface_ = std::make_shared<moveit::planning_interface::MoveGroupInterface>(shared_from_this(), arm_group_);
 
@@ -147,91 +169,60 @@ class TrajectoryNode : public rclcpp::Node
             }
 
             try
-            {   
-                // Change the PlanningScene's collision detector to Bullet
-                // Bullet supports distance vectors, as well as distances to multiple obstacles
-                planning_scene_monitor::LockedPlanningSceneRW(planning_scene_monitor_)->allocateCollisionDetector(collision_detection::CollisionDetectorAllocatorBullet::create());
-                
-                if (strcmp((planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getCollisionDetectorName()).c_str(), "Bullet") == 0)
+            {
+                planning_scene_monitor::LockedPlanningSceneRW(planning_scene_monitor_)->allocateCollisionDetector(
+                    collision_detection::CollisionDetectorAllocatorBullet::create());
+
+                if (planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getCollisionDetectorName() == "Bullet")
                 {
                     RCLCPP_INFO(this->get_logger(), "Planning Scene is active and ready.");
-                }    
+                }
                 else
                 {
-                    RCLCPP_INFO(this->get_logger(), "Collision detector incorrect");
-                    RCLCPP_INFO_STREAM(this->get_logger(), planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getCollisionDetectorName());
-                    std::string collision_detector_name = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getCollisionDetectorName();
-                    throw collision_detector_name;
+                    RCLCPP_WARN(this->get_logger(), "Collision detector is '%s' instead of Bullet",
+                        planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getCollisionDetectorName().c_str());
                 }
             }
-            catch (std::string collision_detector_name)
+            catch (const std::exception& e)
             {
-                RCLCPP_ERROR(this->get_logger(), "Failed to retrieve PlanningScene.");
+                RCLCPP_ERROR(this->get_logger(), "Failed to configure PlanningScene: %s", e.what());
             }
-            
+
             // Start the PlanningSceneMonitor
-            planning_scene_monitor_->startSceneMonitor("move_group/monitored_planning_scene"); // Get scene updates from topic
+            planning_scene_monitor_->startSceneMonitor("move_group/monitored_planning_scene");
             planning_scene_monitor_->startWorldGeometryMonitor();
             planning_scene_monitor_->startStateMonitor("joint_states");
 
-            // Create trajectory msg publisher
-            trajectory_publisher_ = this->create_publisher<std_msgs::msg::String>("trajectory/msg", 0);
-            
-            // Create guidance vector publishers
-            nearest_distance_publisher_ = this->create_publisher<std_msgs::msg::Float64>("trajectory/nearest/distance", 0);
-            nearest_direction_publisher_ = this->create_publisher<geometry_msgs::msg::Vector3>("trajectory/nearest/direction", 0);
-            forward_distance_publisher_ = this->create_publisher<std_msgs::msg::Float64>("trajectory/forward/distance", 0);
-            forward_direction_publisher_ = this->create_publisher<geometry_msgs::msg::Vector3>("trajectory/forward/direction", 0);
-            goal_distance_publisher_ = this->create_publisher<std_msgs::msg::Float64>("trajectory/goal/distance", 0);
-            goal_direction_publisher_ = this->create_publisher<geometry_msgs::msg::Vector3>("trajectory/goal/direction", 0);
-            goal_vector_publisher_ = this->create_publisher<geometry_msgs::msg::Vector3>("trajectory/goal/vector", 0); //For the directional distance
-            // Create a marker array publisher for publishing shapes to Rviz
-            marker_array_publisher_ = this->create_publisher<visualization_msgs::msg::MarkerArray>("visualization_marker_array", 100);
-            
             // Get robot model from the current planning scene
             const moveit::core::RobotModelConstPtr robot_model = planning_scene_monitor_->getRobotModel();
+            if (!robot_model || !robot_model->hasJointModelGroup(arm_group_))
+            {
+                RCLCPP_ERROR(this->get_logger(), "JointModelGroup '%s' not found in robot model.", arm_group_.c_str());
+                return shared_from_this();
+            }
 
-            // Get the current robot state once so that it does not vary over time
-            // A LockedPlanningSceneRO is used to avoid modifying the planning scene.
-            // Alternatively, the robot state can be set from a given joint state or from a given pose (using IK)
             moveit::core::RobotStatePtr robot_state(
                 new moveit::core::RobotState(planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getCurrentState()));
-            moveit::core::RobotStatePtr robot_state_home(new moveit::core::RobotState(robot_model));
-            robot_state_home->setToDefaultValues();
 
-            // Create a joint model group for tracking the current robot pose and planning group
             const moveit::core::JointModelGroup* joint_model_group =
                 robot_state->getJointModelGroup(arm_group_);
             std::vector<std::string> joint_names = joint_model_group->getActiveJointModelNames();
 
-            // Get target vector from ros server, if possible
-            if (this->get_parameter("~mode", mode_))
+            // Get target preset from parameter server, if possible
+            std::string goal_preset_param = this->get_parameter("goal/trajectory_name").as_string();
+            std::string goal_name_vector_param = this->get_parameter("goal/name_vector").as_string();
+            std::string preset_value;
+            if (!goal_preset_param.empty() &&
+                this->get_parameter("trajectory_presets/" + goal_preset_param, preset_value))
             {
-                RCLCPP_INFO(this->get_logger(), "Using planning mode from parameter server");
-            }
-            else
-            {
-                mode_ = "cartesian";
-                RCLCPP_INFO(this->get_logger(), "Using planning mode default (Cartesian)");
-            }
-
-            // Get target preset from ros server, if possible
-            std::string goal_preset_param;
-            std::string goal_name_vector_param;
-            // If preset trajectory name is retrieved, then try getting the actual preset trajectory
-            if (this->get_parameter("goal/trajectory_name", goal_preset_param) && 
-                this->get_parameter("trajectory_presets/" + goal_preset_param, goal_name_vector_param))
-            {
-                goal_name_vector_ = splitString(goal_name_vector_param, ' ');
+                goal_name_vector_ = splitString(preset_value, ' ');
                 RCLCPP_INFO(this->get_logger(), "Using goal/trajectory_name from parameter server");
             }
-            // Else try getting the explicitly defined target vector
-            else if (this->get_parameter("goal/name_vector", goal_name_vector_param))
+            else if (!goal_name_vector_param.empty())
             {
                 goal_name_vector_ = splitString(goal_name_vector_param, ' ');
                 RCLCPP_INFO(this->get_logger(), "Using goal/name_vector from parameter server");
             }
-            // Else fall back to the hardcoded default
             else
             {
                 goal_name_vector_ = GOAL_NAME_VECTOR_DEFAULT;
@@ -243,9 +234,8 @@ class TrajectoryNode : public rclcpp::Node
             preset_trajectory.header.stamp = this->get_clock()->now();
             preset_trajectory.header.frame_id = "world";
             preset_trajectory.joint_names = joint_names;
-            for (std::string goal_name : goal_name_vector_)
+            for (const std::string& goal_name : goal_name_vector_)
             {
-                // Get goal transform from parameter server
                 geometry_msgs::msg::PoseStamped target;
                 target.header.stamp = this->get_clock()->now();
                 target.header.frame_id = "world";
@@ -258,9 +248,8 @@ class TrajectoryNode : public rclcpp::Node
                 this->get_parameter("goal/" + goal_name + "/goal_pose/orientation/w", target.pose.orientation.w);
                 target_vector_.push_back(target);
 
-                // Get goal transform from parameter server
                 trajectory_msgs::msg::JointTrajectoryPoint joint_target;
-                std::vector<double> joint_positions(6);
+                std::vector<double> joint_positions(joint_names.size(), 0.0);
                 for (std::size_t i = 0; i < joint_names.size(); i++)
                 {
                     this->get_parameter("goal/" + goal_name + "/goal_state/" + joint_names[i], joint_positions[i]);
@@ -268,10 +257,9 @@ class TrajectoryNode : public rclcpp::Node
                 joint_target.positions = joint_positions;
                 preset_trajectory.points.push_back(joint_target);
 
-                // Get goal weights from parameter server
                 geometry_msgs::msg::PoseStamped weights;
-                target.header.stamp = this->get_clock()->now();
-                target.header.frame_id = "world";
+                weights.header.stamp = this->get_clock()->now();
+                weights.header.frame_id = "world";
                 this->get_parameter("goal/" + goal_name + "/position_weights/x", weights.pose.position.x);
                 this->get_parameter("goal/" + goal_name + "/position_weights/y", weights.pose.position.y);
                 this->get_parameter("goal/" + goal_name + "/position_weights/z", weights.pose.position.z);
@@ -281,16 +269,14 @@ class TrajectoryNode : public rclcpp::Node
                 this->get_parameter("goal/" + goal_name + "/orientation_weights/w", weights.pose.orientation.w);
                 weight_vector_.push_back(weights);
 
-                // Get max velocity scaling factor from parameter server
-                double velocity;
+                double velocity = 0.1;
                 this->get_parameter("goal/" + goal_name + "/max_velocity_scaling_factor", velocity);
                 velocity_vector_.push_back(velocity);
 
                 RCLCPP_INFO_STREAM(this->get_logger(), "Retrieved goal " << goal_name << " from parameter server");
             }
-            if (target_vector_.size() == 0)
+            if (target_vector_.empty())
             {
-                // Generate default target pose
                 geometry_msgs::msg::PoseStamped target;
                 target.header.stamp = this->get_clock()->now();
                 target.header.frame_id = "world";
@@ -302,28 +288,18 @@ class TrajectoryNode : public rclcpp::Node
                 target.pose.orientation.z = -0.5;
                 target.pose.orientation.w = -0.5;
                 target_vector_.push_back(target);
-
                 RCLCPP_INFO_STREAM(this->get_logger(), "Target vector empty, using default goal pose");
             }
-            if (weight_vector_.size() == 0)
+            if (weight_vector_.empty())
             {
-                // Generate default weights
                 geometry_msgs::msg::PoseStamped weights;
                 weights.header.stamp = this->get_clock()->now();
                 weights.header.frame_id = "world";
-                weights.pose.position.x = 0.0;
                 weights.pose.position.y = 1.0;
-                weights.pose.position.z = 0.0;
-                weights.pose.orientation.x = 0.0;
-                weights.pose.orientation.y = 0.0;
-                weights.pose.orientation.z = 0.0;
-                weights.pose.orientation.w = 0.0;
                 weight_vector_.push_back(weights);
-
                 RCLCPP_INFO_STREAM(this->get_logger(), "Weight vector empty, using default goal weights");
             }
-
-            if (constraint_vector_.size() == 0)
+            if (constraint_vector_.empty())
             {
                 moveit_msgs::msg::OrientationConstraint constraint;
                 constraint.link_name = move_group_interface_->getEndEffectorLink();
@@ -334,22 +310,19 @@ class TrajectoryNode : public rclcpp::Node
                 constraint.absolute_z_axis_tolerance = 0.1;
                 constraint.weight = 1.0;
                 constraint_vector_.push_back(constraint);
-
                 RCLCPP_INFO_STREAM(this->get_logger(), "Constraint vector empty, using default goal constraints");
             }
-            if (velocity_vector_.size() == 0)
+            if (velocity_vector_.empty())
             {
                 velocity_vector_.push_back(0.1);
                 RCLCPP_INFO_STREAM(this->get_logger(), "Velocity vector empty, using default velocity scaling factor");
             }
 
-            // Just use waypoints directly without planning
-            if (mode_ == "preset" or mode_ == "")
+            if (mode_ == "preset" || mode_.empty())
             {
                 RCLCPP_INFO_STREAM(this->get_logger(), "Using preset path");
-                for (std::size_t i = 0; i < preset_trajectory.points.size()-1; i++)
+                for (std::size_t i = 0; i + 1 < preset_trajectory.points.size(); i++)
                 {
-                    // For each point in the preset trajectory, make a trajectory segment to be toggled between
                     trajectory_msgs::msg::JointTrajectory preset_segment;
                     preset_segment.header.stamp = this->get_clock()->now();
                     preset_segment.header.frame_id = "world";
@@ -362,175 +335,142 @@ class TrajectoryNode : public rclcpp::Node
                     trajectory_vector_.push_back(trajectory);
                 }
             }
-            // Plan a cartesian trajectory. More prone to failed planning.
             else if (mode_ == "cartesian")
             {
-                // Treat target vector's poses as waypoint vector
                 RCLCPP_INFO_STREAM(this->get_logger(), "Starting path computation");
                 std::vector<geometry_msgs::msg::Pose> waypoints;
-                for (std::size_t i = 0; i < target_vector_.size(); i++)
+                for (const auto& t : target_vector_)
                 {
-                    RCLCPP_INFO_STREAM(this->get_logger(), std::to_string(target_vector_[i].pose.position.x) + " " + std::to_string(target_vector_[i].pose.position.y) + " " + std::to_string(target_vector_[i].pose.position.z));
-                    waypoints.push_back(target_vector_[i].pose);
+                    waypoints.push_back(t.pose);
                 }
                 double step = 0.05;
-                for (std::size_t i = 0; i < waypoints.size()-1; i++)
+                for (std::size_t i = 0; i + 1 < waypoints.size(); i++)
                 {
                     moveit_msgs::msg::RobotTrajectory msg;
                     std::vector<geometry_msgs::msg::Pose> segment = {waypoints[i], waypoints[i+1]};
-                    // const moveit_msgs::msg::Constraints path_constraints;
-                    // bool avoid_collisions = true;
-                    // moveit_msgs::msg::MoveItErrorCodes error_code;
                     move_group_interface_->computeCartesianPath(segment, step, msg);
-
-                    // Set trajectory msg
-                    RCLCPP_INFO_STREAM(this->get_logger(), "Setting msg");
                     robot_trajectory::RobotTrajectory trajectory(robot_model, joint_model_group);
                     trajectory.setRobotTrajectoryMsg(*robot_state, msg);
-                    trajectory_vector_.push_back(trajectory); // Add current trajectory to vector of all trajectories
+                    trajectory_vector_.push_back(trajectory);
                 }
             }
-            // Plan a joint space trajectory. Less intuitive, more curved paths.
             else if (mode_ == "joint")
             {
-                // Iterate over all goal poses
                 RCLCPP_INFO_STREAM(this->get_logger(), "Starting path computation");
                 moveit::core::RobotState next_start_state = *robot_state;
                 for (std::size_t i = 0; i < target_vector_.size(); i++)
                 {
-                    RCLCPP_INFO_STREAM(this->get_logger(), "Starting loop");
-                    // Set planning parameters
-                    move_group_interface_->setPlanningTime(60); // time in seconds before timeout
-                    move_group_interface_->setPoseTarget(target_vector_[i], move_group_interface_->getEndEffectorLink()); // end effector pose
-                    move_group_interface_->setStartState(next_start_state); // joint state
-                    move_group_interface_->setMaxVelocityScalingFactor(velocity_vector_[i]); // max joint velocity, from range (0,1]
+                    move_group_interface_->setPlanningTime(60);
+                    move_group_interface_->setPoseTarget(target_vector_[i], move_group_interface_->getEndEffectorLink());
+                    move_group_interface_->setStartState(next_start_state);
+                    move_group_interface_->setMaxVelocityScalingFactor(velocity_vector_[std::min(i, velocity_vector_.size() - 1)]);
 
-                    // Create plan
                     moveit::planning_interface::MoveGroupInterface::Plan plan;
-                    RCLCPP_INFO_STREAM(this->get_logger(), "Starting plan()");
                     move_group_interface_->plan(plan);
                     robot_trajectory::RobotTrajectory trajectory(robot_model, joint_model_group);
-                    RCLCPP_INFO_STREAM(this->get_logger(), "Setting msg");
                     trajectory.setRobotTrajectoryMsg(*robot_state, plan.start_state, plan.trajectory);
-                    // double delay = 1.0; // Delay between trajectory segments in seconds
-                    RCLCPP_INFO_STREAM(this->get_logger(), "Starting append()");
-                    trajectory_vector_.push_back(trajectory); // Add current trajectory to vector of all trajectories
-                    RCLCPP_INFO_STREAM(this->get_logger(), "Starting getLastWayPoint()");
-                    // Use endpoint as next start state
-                    next_start_state = trajectory.getLastWayPoint();
+                    trajectory_vector_.push_back(trajectory);
+                    if (trajectory.getWayPointCount() > 0)
+                    {
+                        next_start_state = trajectory.getLastWayPoint();
+                    }
                 }
             }
             else
             {
                 RCLCPP_ERROR(this->get_logger(), "Morpheus Trajectory node requires one of the following modes: (preset, cartesian, joint)");
-                return;
+                return shared_from_this();
             }
 
-            // Instantiate visual tools for visualizing markers in Rviz
-            visual_tools_ = std::make_shared<moveit_visual_tools::MoveItVisualTools>(shared_from_this(), "/world", "visualization_marker_array", planning_scene_monitor_);
+            visual_tools_ = std::make_shared<moveit_visual_tools::MoveItVisualTools>(
+                shared_from_this(), "/world", "visualization_marker_array", planning_scene_monitor_);
 
-            // Set current tracked trajectory segment to index 0
             segment_index_ = 0;
             segment_swapped_ = false;
 
-            // Set controller type based on params
-            std::string controller_type;
+            std::string controller_type = this->get_parameter("controller").as_string();
             bool use_joy = false;
             bool use_gello = false;
-            if (this->get_parameter("~controller", controller_type))
+            if (button_mappings.find(controller_type) != button_mappings.end())
             {
-                /* if (button_mappings.find(controller_type) != button_mappings.end())
-                {
-                    RCLCPP_INFO_STREAM(this->get_logger(), "Controller type is " + controller_type + ". Joystick commands will be accepted by Morpheus Trajectory.");
-                    cntlr_ = button_mappings.find(controller_type)->second;
-                    use_joy = true;
-                }
-                else if (controller_type == "gello")
-                {
-                    RCLCPP_INFO_STREAM(this->get_logger(), "Controller type is gello. Joystick commands will be ignored by Morpheus Trajectory.");
-                    use_gello = true;
-                }
-                else
-                {
-                    std::stringstream controller_ss;
-                    for (std::map<std::string, std::map<std::string, int>>::const_iterator it = button_mappings.begin(); it != button_mappings.end(); ++it)
-                    {
-                        controller_ss << it->first;
-                    }
-                    RCLCPP_INFO_STREAM(this->get_logger(), "Controller type " + controller_type + " not recognized. Accepted controllers are: " + controller_ss.str() + ". Joystick commands will be ignored by Morpheus Trajectory.");
-                } */
+                RCLCPP_INFO_STREAM(this->get_logger(), "Controller type is " << controller_type << ". Joystick commands enabled.");
+                cntlr_ = button_mappings.at(controller_type);
+                use_joy = true;
+            }
+            else if (controller_type == "gello")
+            {
+                RCLCPP_INFO_STREAM(this->get_logger(), "Controller type is gello.");
+                use_gello = true;
             }
             else
             {
-                RCLCPP_INFO_STREAM(this->get_logger(), "Controller type not received from parameter server. Defaulting to gamepad.");
-                controller_type = "gamepad";
+                RCLCPP_INFO_STREAM(this->get_logger(), "Controller type '" << controller_type << "' not recognized. Defaulting to gamepad.");
+                cntlr_ = button_mappings.at("gamepad");
+                use_joy = true;
             }
 
-            // Create controller msg subscriptions
             if (use_joy)
             {
-                joy_subscription_ = this->create_subscription<sensor_msgs::msg::Joy>("joy", 10, std::bind(&TrajectoryNode::joyCallback, this, std::placeholders::_1));
+                joy_subscription_ = this->create_subscription<sensor_msgs::msg::Joy>(
+                    "joy", 10, std::bind(&TrajectoryNode::joyCallback, this, std::placeholders::_1));
             }
             if (use_gello)
             {
-                gello_subscription_ = this->create_subscription<sensor_msgs::msg::JointState>("gello/joint_state", 10, std::bind(&TrajectoryNode::gelloCallback, this, std::placeholders::_1));
+                gello_subscription_ = this->create_subscription<sensor_msgs::msg::JointState>(
+                    "gello/joint_state", 10, std::bind(&TrajectoryNode::gelloCallback, this, std::placeholders::_1));
             }
 
-            spin();
-            // rclcpp::shutdown();
+            using namespace std::chrono_literals;
+            initialized_ = true;
+            timer_ = this->create_wall_timer(100ms, std::bind(&TrajectoryNode::timerCallback, this));
+            return shared_from_this();
         }
 
-        void spin()
+        void timerCallback()
         {
-            // Loop collision requests and publish at specified rate
-            rclcpp::Rate loop_rate(10);
-            while (rclcpp::ok())
-            {   
-                // Retrieve and update state once. Avoid updating in functions below to maintain sync.
-                auto current_state = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getCurrentState();
-                current_state.updateLinkTransforms();
-
-                // Get waypoints of all trajectory segments
-                std::vector<moveit::core::RobotState> waypoints;
-                for (robot_trajectory::RobotTrajectory trajectory : trajectory_vector_)
-                {
-                    std::vector<moveit::core::RobotState> traj_waypoints = getWaypoints(trajectory); // Get next set of waypoints
-                    waypoints.insert(waypoints.end(), traj_waypoints.begin(), traj_waypoints.end()); // Concatenate
-                }
-                auto transform_deque = getTransforms(waypoints, move_group_interface_->getEndEffectorLink());
-
-                // Get waypoints of selected trajectory segment
-                robot_trajectory::RobotTrajectory trajectory_segment = trajectory_vector_[segment_index_];
-                std::vector<moveit::core::RobotState> waypoints_segment = getWaypoints(trajectory_segment);
-                auto transform_deque_segment = getTransforms(waypoints_segment, move_group_interface_->getEndEffectorLink());
-
-                // Find relative transforms to nearest and forward sections of trajectory segment
-                Eigen::Affine3d tcp_transform = current_state.getGlobalLinkTransform(move_group_interface_->getEndEffectorLink());
-                std::vector<Eigen::Affine3d> transform_vector = getNearestTransform(transform_deque_segment, tcp_transform);
-                nearest_ = transform_vector[0];
-                forward_ = transform_vector[1];
-
-                // Find relative transform to goal
-                Eigen::Affine3d target_transform = waypoints_segment.back().getGlobalLinkTransform(move_group_interface_->getEndEffectorLink());
-                goal_ = getRelativeTransform(tcp_transform, target_transform);
-
-                // Print tcp transform matrix and quaternion for debugging
-                /* std::ostringstream oss;
-                oss << tcp_transform.matrix();
-                RCLCPP_INFO_STREAM(this->get_logger(), "\n" + oss.str());
-                Eigen::Matrix3d tcp_rotation_matrix = tcp_transform.rotation();
-                Eigen::Quaterniond quaternion(tcp_rotation_matrix);
-                std::ostringstream ss;
-                ss << quaternion.coeffs().transpose();
-                RCLCPP_INFO_STREAM(this->get_logger(), "\n" + ss.str()); */
-
-                // Publish and visualize
-                publishVectors(nearest_.translation(), forward_.translation(), goal_.translation());
-                publishTrajectory(transform_deque);
-                visualizeTrajectory(transform_deque, current_state);
-
-                loop_rate.sleep();
+            if (!initialized_ || trajectory_vector_.empty())
+            {
+                return;
             }
+
+            auto current_state = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getCurrentState();
+            current_state.updateLinkTransforms();
+
+            std::vector<moveit::core::RobotState> waypoints;
+            for (const robot_trajectory::RobotTrajectory& trajectory : trajectory_vector_)
+            {
+                std::vector<moveit::core::RobotState> traj_waypoints = getWaypoints(trajectory);
+                waypoints.insert(waypoints.end(), traj_waypoints.begin(), traj_waypoints.end());
+            }
+            if (waypoints.empty())
+            {
+                return;
+            }
+            auto transform_deque = getTransforms(waypoints, move_group_interface_->getEndEffectorLink());
+
+            if (segment_index_ >= trajectory_vector_.size())
+            {
+                segment_index_ = 0;
+            }
+            robot_trajectory::RobotTrajectory trajectory_segment = trajectory_vector_[segment_index_];
+            std::vector<moveit::core::RobotState> waypoints_segment = getWaypoints(trajectory_segment);
+            if (waypoints_segment.empty())
+            {
+                return;
+            }
+            auto transform_deque_segment = getTransforms(waypoints_segment, move_group_interface_->getEndEffectorLink());
+
+            Eigen::Affine3d tcp_transform = current_state.getGlobalLinkTransform(move_group_interface_->getEndEffectorLink());
+            std::vector<Eigen::Affine3d> transform_vector = getNearestTransform(transform_deque_segment, tcp_transform);
+            nearest_ = transform_vector[0];
+            forward_ = transform_vector[1];
+
+            Eigen::Affine3d target_transform = waypoints_segment.back().getGlobalLinkTransform(move_group_interface_->getEndEffectorLink());
+            goal_ = getRelativeTransform(tcp_transform, target_transform);
+
+            publishVectors(nearest_.translation(), forward_.translation(), goal_.translation());
+            publishTrajectory(transform_deque);
+            visualizeTrajectory(transform_deque, current_state);
         }
 
         // Generate target poses for planning
@@ -761,62 +701,49 @@ class TrajectoryNode : public rclcpp::Node
 
         void publishVectors(Eigen::Vector3d nearest, Eigen::Vector3d forward, Eigen::Vector3d goal)
         {
-            // Calculate euclidean norm of nearest
-            double nearest_dot_product = 0;
-            for (int i = 0; i < nearest.size(); i++)
-            {
-                nearest_dot_product += nearest[i] * nearest[i];
-            }
-            double nearest_distance = std::sqrt(nearest_dot_product);
+            double nearest_distance = nearest.norm();
             std_msgs::msg::Float64 nearest_distance_msg;
             nearest_distance_msg.data = nearest_distance;
-            // Calculate normalized vector of nearest
             geometry_msgs::msg::Vector3 nearest_direction_msg;
-            nearest_direction_msg.x = nearest[0] / nearest_distance;
-            nearest_direction_msg.y = nearest[1] / nearest_distance;
-            nearest_direction_msg.z = nearest[2] / nearest_distance;
-
-            // Calculate euclidean norm of forward
-            double forward_dot_product = 0;
-            for (int i = 0; i < forward.size(); i++)
+            if (nearest_distance > 1e-9)
             {
-                forward_dot_product += forward[i] * forward[i];
+                nearest_direction_msg.x = nearest[0] / nearest_distance;
+                nearest_direction_msg.y = nearest[1] / nearest_distance;
+                nearest_direction_msg.z = nearest[2] / nearest_distance;
             }
-            double forward_distance = std::sqrt(forward_dot_product);
+
+            double forward_distance = forward.norm();
             std_msgs::msg::Float64 forward_distance_msg;
             forward_distance_msg.data = forward_distance;
-            // Calculate normalized vector of forward
             geometry_msgs::msg::Vector3 forward_direction_msg;
-            forward_direction_msg.x = forward[0] / forward_distance;
-            forward_direction_msg.y = forward[1] / forward_distance;
-            forward_direction_msg.z = forward[2] / forward_distance;
-
-            // Calculate euclidean norm of goal (relative to end effector)
-            double goal_dot_product = 0;
-            for (int i = 0; i < goal.size(); i++)
+            if (forward_distance > 1e-9)
             {
-                goal_dot_product += goal[i] * goal[i];
+                forward_direction_msg.x = forward[0] / forward_distance;
+                forward_direction_msg.y = forward[1] / forward_distance;
+                forward_direction_msg.z = forward[2] / forward_distance;
             }
-            double goal_distance = std::sqrt(goal_dot_product);
+
+            double goal_distance = goal.norm();
             std_msgs::msg::Float64 goal_distance_msg;
             goal_distance_msg.data = goal_distance;
-            // Calculate normalized vector of goal (relative to end effector)
             geometry_msgs::msg::Vector3 goal_direction_msg;
-            goal_direction_msg.x = goal[0] / goal_distance;
-            goal_direction_msg.y = goal[1] / goal_distance;
-            goal_direction_msg.z = goal[2] / goal_distance;
-            geometry_msgs::msg::Vector3 goal_vector_msg; //For the directional distance
-            goal_vector_msg.x = goal[0]; //For the directional distance
-            goal_vector_msg.y = goal[1]; //For the directional distance
-            goal_vector_msg.z = goal[2]; //For the directional distance   
-            // Publish
+            if (goal_distance > 1e-9)
+            {
+                goal_direction_msg.x = goal[0] / goal_distance;
+                goal_direction_msg.y = goal[1] / goal_distance;
+                goal_direction_msg.z = goal[2] / goal_distance;
+            }
+            geometry_msgs::msg::Vector3 goal_vector_msg;
+            goal_vector_msg.x = goal[0];
+            goal_vector_msg.y = goal[1];
+            goal_vector_msg.z = goal[2];
             nearest_distance_publisher_->publish(nearest_distance_msg);
             nearest_direction_publisher_->publish(nearest_direction_msg);
             forward_distance_publisher_->publish(forward_distance_msg);
             forward_direction_publisher_->publish(forward_direction_msg);
             goal_distance_publisher_->publish(goal_distance_msg);
             goal_direction_publisher_->publish(goal_direction_msg);
-            goal_vector_publisher_->publish(goal_vector_msg); 
+            goal_vector_publisher_->publish(goal_vector_msg);
         }
 
         void publishTrajectory(std::deque<Eigen::Affine3d> transform_deque)
@@ -1078,24 +1005,34 @@ class TrajectoryNode : public rclcpp::Node
         // Define a callback to use joystick inputs to control trajectory segment selection
         void joyCallback(const sensor_msgs::msg::Joy& msg)
         {
-            // If left stick is pressed, decrement trajectory segment and lock
-            if (msg.buttons.at(cntlr_["FLIP_EE_X"]) == 1 && segment_swapped_ == false)
+            if (trajectory_vector_.empty())
             {
-                std::size_t new_index = (segment_index_ - 1) % goal_name_vector_.size();
-                segment_index_ = new_index;
+                return;
+            }
+            const auto it_prev = cntlr_.find("FLIP_EE_X");
+            const auto it_next = cntlr_.find("FLIP_EE_ROLL");
+            if (it_prev == cntlr_.end() || it_next == cntlr_.end())
+            {
+                return;
+            }
+            const std::size_t idx_prev = static_cast<std::size_t>(it_prev->second);
+            const std::size_t idx_next = static_cast<std::size_t>(it_next->second);
+            if (idx_prev >= msg.buttons.size() || idx_next >= msg.buttons.size())
+            {
+                return;
+            }
+
+            if (msg.buttons.at(idx_prev) == 1 && !segment_swapped_)
+            {
+                segment_index_ = (segment_index_ + trajectory_vector_.size() - 1) % trajectory_vector_.size();
                 segment_swapped_ = true;
             }
-            // Else if right stick is pressed, increment trajectory segment and lock
-            else if (msg.buttons.at(cntlr_["FLIP_EE_ROLL"]) == 1 && segment_swapped_ == false)
+            else if (msg.buttons.at(idx_next) == 1 && !segment_swapped_)
             {
-                std::size_t new_index = (segment_index_ + 1) % goal_name_vector_.size();
-                segment_index_ = new_index;
+                segment_index_ = (segment_index_ + 1) % trajectory_vector_.size();
                 segment_swapped_ = true;
             }
-            // Else if neither stick is pressed, unlock
-            else if (msg.buttons.at(cntlr_["FLIP_EE_X"]) == 0 && 
-                    msg.buttons.at(cntlr_["FLIP_EE_ROLL"]) == 0 && 
-                    segment_swapped_ == true)
+            else if (msg.buttons.at(idx_prev) == 0 && msg.buttons.at(idx_next) == 0 && segment_swapped_)
             {
                 segment_swapped_ = false;
             }
@@ -1104,21 +1041,16 @@ class TrajectoryNode : public rclcpp::Node
         // Define a callback to use GELLO controller inputs to control trajectory segment selection
         void gelloCallback(const sensor_msgs::msg::JointState& msg)
         {
-            // If GELLO gripper is closed, increment trajectory segment and lock
-            if (msg.position.back() > 0.95 && segment_swapped_ == false)
+            if (trajectory_vector_.empty() || msg.position.empty())
             {
-                segment_index_ = (segment_index_ + 1) % (goal_name_vector_.size());
+                return;
+            }
+            if (msg.position.back() > 0.95 && !segment_swapped_)
+            {
+                segment_index_ = (segment_index_ + 1) % trajectory_vector_.size();
                 segment_swapped_ = true;
             }
-            // Else if right stick is pressed, increment trajectory segment and lock
-            else if (msg.position.back() > 0.95 && segment_swapped_ == false)
-            {
-                segment_index_ = (segment_index_ + 1) % (goal_name_vector_.size());
-                segment_swapped_ = true;
-            }
-            // Else if neither stick is pressed, unlock
-            else if (msg.position.back() <= 0.95 &&
-                    segment_swapped_ == true)
+            else if (msg.position.back() <= 0.95 && segment_swapped_)
             {
                 segment_swapped_ = false;
             }
@@ -1130,7 +1062,11 @@ class TrajectoryNode : public rclcpp::Node
 int main(int argc, char** argv)
 {
     rclcpp::init(argc, argv);
-    rclcpp::spin(std::make_shared<TrajectoryNode>());
+    rclcpp::NodeOptions options;
+    options.automatically_declare_parameters_from_overrides(true);
+    auto node = std::make_shared<TrajectoryNode>(options);
+    node->initialize();
+    rclcpp::spin(node);
     rclcpp::shutdown();
     return 0;
 }

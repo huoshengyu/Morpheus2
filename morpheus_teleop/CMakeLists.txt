@@ -62,18 +62,6 @@ install(DIRECTORY include/
 )
 
 # ------------------------------------------------------------------------------
-# C++ Executables
-# ------------------------------------------------------------------------------
-add_executable(${PROJECT_NAME}_xsarm_joy src/xsarm_joy.cpp)
-ament_target_dependencies(${PROJECT_NAME}_xsarm_joy rclcpp sensor_msgs morpheus_msgs)
-
-# Install C++ executables
-install(TARGETS
-  ${PROJECT_NAME}_xsarm_joy
-  DESTINATION lib/${PROJECT_NAME}
-)
-
-# ------------------------------------------------------------------------------
 # Python Modules & Scripts
 # ------------------------------------------------------------------------------
 file(GLOB PYTHON_SCRIPTS
@@ -109,6 +97,6 @@ endif()
 # Export
 # ------------------------------------------------------------------------------
 ament_export_dependencies(${THIS_PACKAGE_INCLUDE_DEPENDS})
-ament_export_libraries(${LIBS})
+ament_export_include_directories(include)
 
 ament_package()

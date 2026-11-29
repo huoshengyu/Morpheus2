@@ -216,6 +216,7 @@ class GripperActionController(Node):
         max_velocity = self.get_parameter('max_velocity').value
         ramp = self._calculate_ramp(displacement_factor)
         velocity = -np.sign(displacement_factor) * max_velocity * ramp * velocity_factor
+        # TODO: Tune dynamic velocity scaling on real gripper hardware before removing static fallback.
         return 0.15
         return np.abs(np.clip(velocity, -max_velocity, max_velocity))
 
@@ -229,6 +230,7 @@ class GripperActionController(Node):
         ramp = self._calculate_ramp(displacement_factor)
         if displacement_factor < 0: ramp = ramp * 0.5  # Reduce effort when opening for safety
         effort = -np.sign(displacement_factor) * max_effort * ramp * effort_factor
+        # TODO: Tune dynamic effort scaling on real gripper hardware before removing static fallback.
         return 10
         return np.abs(np.clip(effort, -max_effort, max_effort))
     
@@ -274,13 +276,19 @@ class GripperActionController(Node):
     def _gripper_command_callback(self, msg: JointState):
         """Handle incoming gripper command messages."""
         try:
-            if len(msg.position) == 0 and len(msg.velocity) == 0 and len(msg.effort) == 0:
+            if len(msg.position) == 0:
                 return
-            self.get_logger().debug(f'Received gripper command: position={msg.position[0]:.3f}m, velocity={msg.velocity[0]:.3f}mm/s, effort={msg.effort[0]:.1f}N')
+            vel = msg.velocity[0] if len(msg.velocity) > 0 else None
+            eff = msg.effort[0] if len(msg.effort) > 0 else None
+            self.get_logger().debug(
+                f'Received gripper command: position={msg.position[0]:.3f}m, '
+                f'velocity={vel if vel is not None else "auto"}, '
+                f'effort={eff if eff is not None else "auto"}'
+            )
             self.move_to_position(
                 position=msg.position[0],
-                velocity=msg.velocity[0],
-                effort=msg.effort[0],
+                velocity=vel,
+                effort=eff,
                 wait_for_result=False
             )
         except Exception as e:

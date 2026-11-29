@@ -194,25 +194,29 @@ def launch_setup(context, *args, **kwargs):
     )
     nodes_to_start.append(spawn_gripper_controller_node)
 
-    # Arm controllers: Cartesian teleop vs Joint trajectory
+    # Arm controllers: Cartesian teleop, Joint trajectory, or Forward position (FACTR)
     # Active controller is started immediately; alternative arm controllers are loaded inactive
     # so MoveIt or teleoperation can switch seamlessly without spawning during runtime
-    if initial_arm_controller == 'arm_controller':
-        active_arm_ctrl = 'arm_controller'
-        inactive_arm_ctrls = [
-            'cartesian_motion_controller',
-            'cartesian_compliance_controller',
-            'cartesian_force_controller',
-            'motion_control_handle',
-        ]
-    else:
-        active_arm_ctrl = 'cartesian_motion_controller'
-        inactive_arm_ctrls = [
-            'arm_controller',
-            'cartesian_compliance_controller',
-            'cartesian_force_controller',
-            'motion_control_handle',
-        ]
+    all_arm_ctrls = [
+        'cartesian_motion_controller',
+        'arm_controller',
+        'forward_position_controller',
+        'cartesian_compliance_controller',
+        'cartesian_force_controller',
+        'motion_control_handle',
+    ]
+    cartesian_ctrls = {
+        'cartesian_motion_controller',
+        'cartesian_compliance_controller',
+        'cartesian_force_controller',
+        'motion_control_handle',
+    }
+    active_arm_ctrl = (
+        initial_arm_controller
+        if initial_arm_controller in all_arm_ctrls
+        else 'cartesian_motion_controller'
+    )
+    inactive_arm_ctrls = [c for c in all_arm_ctrls if c != active_arm_ctrl]
 
     cartesian_ros_args = []
     for remap in [
@@ -232,7 +236,7 @@ def launch_setup(context, *args, **kwargs):
         '--controller-manager-timeout',
         controller_spawner_timeout,
     ]
-    if active_arm_ctrl != 'arm_controller':
+    if active_arm_ctrl in cartesian_ctrls:
         active_controller_args.extend(cartesian_ros_args)
     active_controller_args.append(active_arm_ctrl)
 
@@ -316,7 +320,13 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'initial_arm_controller',
             default_value='cartesian_motion_controller',
-            choices=('cartesian_motion_controller', 'arm_controller'),
+            choices=(
+                'cartesian_motion_controller',
+                'arm_controller',
+                'forward_position_controller',
+                'cartesian_compliance_controller',
+                'cartesian_force_controller',
+            ),
             description='arm controller to activate initially at startup.',
         )
     )

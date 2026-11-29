@@ -23,6 +23,8 @@
       handle_exceptions: false
       arm_controller:
         type: joint_trajectory_controller/JointTrajectoryController
+      forward_position_controller:
+        type: position_controllers/JointGroupPositionController
       gripper_controller:
         type: joint_trajectory_controller/JointTrajectoryController
       joint_state_broadcaster:
@@ -55,6 +57,15 @@
       constraints:
         stopped_velocity_tolerance: 0.02
         goal_time: 1.0
+  forward_position_controller:
+    ros__parameters:
+      joints:
+        - waist
+        - shoulder
+        - elbow
+        - forearm_roll
+        - wrist_angle
+        - wrist_rotate
   gripper_controller:
     ros__parameters:
       joints:

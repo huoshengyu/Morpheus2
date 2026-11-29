@@ -56,6 +56,11 @@ def launch_setup(context):
     data = LaunchConfiguration('data').perform(context).lower() == 'true'
 
     hardware_type = 'fake' if use_mock_hardware else 'actual'
+    initial_arm_controller = (
+        'forward_position_controller'
+        if controller in ['leader_follower', 'factr']
+        else 'cartesian_motion_controller'
+    )
 
     # 1. Driver & Hardware Control (Controller Manager, Spawners, Driver)
     xsarm_control_node = IncludeLaunchDescription(
@@ -71,6 +76,7 @@ def launch_setup(context):
             'robot_name': robot_name,
             'use_mock_hardware': 'true' if use_mock_hardware else 'false',
             'hardware_type': hardware_type,
+            'initial_arm_controller': initial_arm_controller,
             'use_sim_time': use_sim_time,
             'use_rviz': launch_rviz,
         }.items(),

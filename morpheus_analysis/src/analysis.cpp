@@ -16,186 +16,196 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // ---------------------------------------------------------------------------
 
-#include <filesystem>
-#include <functional>
 #include <algorithm>
-#include <iostream>
+#include <filesystem>
 #include <fstream>
-#include <chrono>
-#include <ctime>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
 
 #include <rclcpp/rclcpp.hpp>
-#include <std_msgs/msg/string.hpp>
-#include <std_msgs/msg/float64.hpp>
-#include <geometry_msgs/msg/point.hpp>
-#include <visualization_msgs/msg/marker.hpp>
-#include <moveit/moveit_cpp/moveit_cpp.hpp>
-#include <moveit/planning_scene_monitor/planning_scene_monitor.hpp>
-#include <moveit/collision_detection_bullet/collision_env_bullet.hpp>
-#include <moveit/collision_detection_bullet/collision_detector_allocator_bullet.hpp>
-#include <moveit/collision_detection/collision_tools.hpp>
-#include <moveit/robot_model_loader/robot_model_loader.hpp>
-#include <moveit/robot_model/robot_model.hpp>
-#include <moveit_visual_tools/moveit_visual_tools.h>
-#include <morpheus_msgs/msg/contact_map.hpp>
-#include <morpheus_msgs/msg/string_pair.hpp>
 
-// name of the robot description (a param name, so it can be changed externally)
-static const std::string ROBOT_DESCRIPTION =
-    "robot_description";
-
-// Vector of names of links included in the robot for collision detection
-static const std::vector<std::string> A_BOT_LINK_VECTOR
-{
-    "shoulder_link",
-    "upper_arm_link",
-    "forearm_link",
-    "wrist_1_link",
-    "wrist_2_link",
-    "wrist_3_link",
-    "tcp_link", // tcp_link does not have collision. May cause misalignment in data if included.
-    "tcp_collision_link",
-    "d415_mount_link",
-    "camera_link",
-    "coupler",
-    "cable_protector",
-    "gripper_body",
-    "left_outer_knuckle",
-    "left_outer_finger",
-    "left_inner_finger",
-    "left_inner_finger_pad",
-    "left_inner_knuckle",
-    "right_outer_knuckle",
-    "right_outer_finger",
-    "right_inner_finger",
-    "right_inner_finger_pad",
-    "right_inner_knuckle"
-};
-
-// Vector of names of links included in the obstacles for collision detection
-static const std::vector<std::string> OBSTACLE_VECTOR
-{
-    "teapot",
-    "cylinder",
-    "test_wall_1",
-    "wall",
-    "foam"
-};
-
-namespace analysis
-{
-
-};
-
-// Get directory of data folder. Note: cwd is /root/.ros/ by default
-static const std::string data_dir = "/root/catkin_ws/src/morpheus_data/data/";
+namespace fs = std::filesystem;
 
 class AnalysisNode : public rclcpp::Node
 {
-    public:
-        std::shared_ptr<planning_scene_monitor::PlanningSceneMonitor> g_planning_scene_monitor;
-        std::chrono::high_resolution_clock::time_point t1;
-        std::ifstream g_ifile;
-        std::ofstream g_ofile;
-        std::string g_filename;
-        std::stringstream g_next_line;
-        std::vector<std::vector<std::string>> g_data;
+public:
+  AnalysisNode() : Node("analysis_node")
+  {
+    this->declare_parameter("data_dir", std::string("/root/ros2_ws/data"));
+    this->declare_parameter("filename", std::string(""));
+    data_dir_ = this->get_parameter("data_dir").as_string();
+  }
 
-        std::vector<std::string> g_robot_links;
-        std::vector<std::string> g_obstacle_links;
-        std::vector<std::string> g_column_label_vector;
+  bool read(const std::string& input_path_or_name)
+  {
+    headers_.clear();
+    rows_.clear();
 
-        // Need some variables to be global
+    fs::path path(input_path_or_name);
+    if (!path.is_absolute() && !fs::exists(path))
+    {
+      if (path.extension() != ".csv")
+      {
+        path += ".csv";
+      }
+      path = fs::path(data_dir_) / path;
+    }
 
-        AnalysisNode() : Node("analysis_node")
+    input_path_ = path;
+    RCLCPP_INFO(this->get_logger(), "Reading CSV file: %s", input_path_.c_str());
+
+    std::ifstream ifile(input_path_);
+    if (!ifile.is_open())
+    {
+      RCLCPP_ERROR(this->get_logger(), "Failed to open input CSV file: %s", input_path_.c_str());
+      return false;
+    }
+
+    std::string header_line;
+    if (!std::getline(ifile, header_line))
+    {
+      RCLCPP_ERROR(this->get_logger(), "CSV file is empty: %s", input_path_.c_str());
+      return false;
+    }
+    headers_ = lineToCells(header_line);
+
+    std::string line;
+    while (std::getline(ifile, line))
+    {
+      if (line.empty())
+      {
+        continue;
+      }
+      rows_.push_back(lineToCells(line));
+    }
+
+    RCLCPP_INFO(this->get_logger(), "Loaded %zu data rows across %zu columns.",
+                rows_.size(), headers_.size());
+    return true;
+  }
+
+  bool analyze()
+  {
+    if (headers_.empty())
+    {
+      RCLCPP_WARN(this->get_logger(), "No CSV headers loaded; skipping analysis.");
+      return false;
+    }
+
+    fs::path out_dir = input_path_.has_parent_path() ? input_path_.parent_path() : fs::path(data_dir_);
+    std::string out_name = "analyze_" + input_path_.filename().string();
+    fs::path out_path = out_dir / out_name;
+
+    std::ofstream ofile(out_path);
+    if (!ofile.is_open())
+    {
+      RCLCPP_ERROR(this->get_logger(), "Failed to open output CSV file: %s", out_path.c_str());
+      return false;
+    }
+
+    double t_start = 0.0;
+    double t_end = 0.0;
+    bool has_timestamps = false;
+    if (!rows_.empty() && !rows_.front().empty() && !rows_.back().empty())
+    {
+      try
+      {
+        t_start = std::stod(rows_.front().front());
+        t_end = std::stod(rows_.back().front());
+        has_timestamps = true;
+      }
+      catch (const std::exception&)
+      {
+        has_timestamps = false;
+      }
+    }
+
+    ofile << "metric,value\n";
+    ofile << "source_file," << input_path_.filename().string() << "\n";
+    ofile << "row_count," << rows_.size() << "\n";
+    ofile << "column_count," << headers_.size() << "\n";
+    if (has_timestamps)
+    {
+      ofile << "duration_sec," << (t_end - t_start) << "\n";
+    }
+
+    ofile << "\ncolumn,non_empty_rows\n";
+    for (std::size_t col = 0; col < headers_.size(); ++col)
+    {
+      std::size_t non_empty = 0;
+      for (const auto& row : rows_)
+      {
+        if (col < row.size() && !row[col].empty())
         {
-            // Select links to track
-            g_robot_links = A_BOT_LINK_VECTOR;
-            g_obstacle_links = OBSTACLE_VECTOR;
-            
+          ++non_empty;
         }
+      }
+      ofile << headers_[col] << "," << non_empty << "\n";
+    }
 
-        void read(std::string filename)
-        {
-            // Read from file
-            g_filename = filename;
-            RCLCPP_INFO_STREAM(this->get_logger(), "Reading file with name: " << filename);
-            std::stringstream filepath;
-            filepath << data_dir << filename << ".csv";
-            g_ifile = std::ifstream(filepath.str());
-            if ( (g_ifile.rdstate() & std::ifstream::failbit ) != 0 )
-                std::cerr << "Error opening file\n";
+    RCLCPP_INFO(this->get_logger(), "Wrote analysis summary to %s", out_path.c_str());
+    return true;
+  }
 
-            // Read title and header lines
-            std::string title_str;
-            std::getline(g_ifile, title_str); // Result should be same as filename
+  static std::vector<std::string> lineToCells(const std::string& line)
+  {
+    std::vector<std::string> result;
+    std::stringstream line_stream(line);
+    std::string cell;
+    while (std::getline(line_stream, cell, ','))
+    {
+      if (!cell.empty() && cell.back() == '\r')
+      {
+        cell.pop_back();
+      }
+      result.push_back(cell);
+    }
+    return result;
+  }
 
-            std::string header_str;
-            std::getline(g_ifile, header_str); // Contains names for each column of data
-            std::vector<std::string> header_cells = lineToCells(header_str);
-
-            // Loop over remaining lines
-            std::string next_line_str;
-            while(std::getline(g_ifile, next_line_str))
-            {
-                std::getline(g_ifile, next_line_str);
-                g_next_line.str(next_line_str);
-                std::vector<std::string> next_line_cells = lineToCells(next_line_str);
-                g_data.push_back(next_line_cells);
-            }
-        }
-
-        void analyze()
-        {
-            // Analyze data that has been previously read and save the results
-            // Base write filename on read filename
-            std::string write_filename = "analyze" + g_filename;
-            RCLCPP_INFO_STREAM(this->get_logger(), "Writing file with name: " << write_filename);
-            std::stringstream filepath;
-            filepath << data_dir << write_filename << ".csv";
-            g_ofile = std::ofstream(filepath.str());
-            if ( (g_ofile.rdstate() & std::ifstream::failbit ) != 0 )
-                std::cerr << "Error opening file\n";
-
-        }
-
-        std::vector<std::string> lineToCells(std::string line)
-        {
-            std::vector<std::string>   result;
-            std::stringstream          lineStream(line);
-            std::string                cell_str;
-
-            while(std::getline(lineStream,cell_str, ','))
-            {
-                result.push_back(cell_str);
-            }
-            // // This checks for a trailing comma with no data after it.
-            // if (!lineStream && cell.empty())
-            // {
-            //    // If there was a trailing comma then add an empty element.
-            //     result.push_back("");
-            // }
-            return result;
-        }
-
+private:
+  std::string data_dir_;
+  fs::path input_path_;
+  std::vector<std::string> headers_;
+  std::vector<std::vector<std::string>> rows_;
 };
 
 int main(int argc, char** argv)
 {
-    AnalysisNode analysis_node;
-    if (argc == 1)
-    {
-        RCLCPP_INFO(analysis_node.get_logger(),"No command line arguments given. Please provide data filenames");
-    }
-    else
-    {
-        for (int i = 1; i < argc; ++i)
-        {
-            std::string filename = argv[i];
-            analysis_node.read(filename);
-            analysis_node.analyze();
+  rclcpp::init(argc, argv);
+  auto analysis_node = std::make_shared<AnalysisNode>();
 
-        }
+  std::string param_filename = analysis_node->get_parameter("filename").as_string();
+  if (argc <= 1 && param_filename.empty())
+  {
+    RCLCPP_INFO(analysis_node->get_logger(),
+                "No CSV filename provided via CLI args or 'filename' parameter.");
+  }
+  else
+  {
+    if (!param_filename.empty())
+    {
+      if (analysis_node->read(param_filename))
+      {
+        analysis_node->analyze();
+      }
     }
-    return 0;
-};
+    for (int i = 1; i < argc; ++i)
+    {
+      std::string arg(argv[i]);
+      if (arg == "--ros-args")
+      {
+        break;
+      }
+      if (analysis_node->read(arg))
+      {
+        analysis_node->analyze();
+      }
+    }
+  }
+
+  rclcpp::shutdown();
+  return 0;
+}
