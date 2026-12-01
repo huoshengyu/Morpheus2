@@ -45,6 +45,7 @@ def launch_setup(context):
     # Control arguments
     controller = LaunchConfiguration("controller").perform(context)
     frame_id = LaunchConfiguration("frame_id").perform(context)
+    sim_leader_gui = LaunchConfiguration("sim_leader_gui").perform(context).lower() == "true"
 
     # MoveIt & Collision arguments
     collision = LaunchConfiguration("collision").perform(context)
@@ -134,17 +135,27 @@ def launch_setup(context):
             )
         )
     elif controller in ["leader_follower", "factr"]:
+        mock_hw = use_mock_hardware.perform(context).lower() == "true"
         factr_node = Node(
             package="factr_teleop",
             executable="factr_teleop_ur_ros",
             name="factr_teleop_ur_ros",
             output="screen",
             parameters=[
-                {"use_mock_hardware": use_mock_hardware.perform(context).lower() == "true"},
+                {"use_mock_hardware": mock_hw},
                 {"use_sim_time": use_sim_time.perform(context).lower() == "true"},
             ],
         )
         control_nodes.append(factr_node)
+        if mock_hw and sim_leader_gui:
+            sim_leader_gui_node = Node(
+                package="joint_state_publisher_gui",
+                executable="joint_state_publisher_gui",
+                name="factr_sim_leader_gui",
+                output="screen",
+                remappings=[("joint_states", "leader/joint_states")],
+            )
+            control_nodes.append(sim_leader_gui_node)
 
     # 3. MoveIt & Collision Avoidance Pipeline
     if collision.lower() == "true":
@@ -302,6 +313,11 @@ def generate_launch_description():
             "frame_id",
             description="Reference frame for control commands.",
             default_value="base_link",
+        ),
+        DeclareLaunchArgument(
+            "sim_leader_gui",
+            description="Launch joint_state_publisher_gui for interactive simulated FACTR leader control when use_mock_hardware:=true.",
+            default_value="false",
         ),
         # MoveIt & Collision arguments
         DeclareLaunchArgument(

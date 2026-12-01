@@ -45,6 +45,7 @@ def launch_setup(context):
     controller = LaunchConfiguration('controller').perform(context)
     frame_id = LaunchConfiguration('frame_id').perform(context)
     end_effector = LaunchConfiguration('end_effector').perform(context)
+    sim_leader_gui = LaunchConfiguration('sim_leader_gui').perform(context).lower() == 'true'
     
     # MoveIt & Collision arguments
     collision = LaunchConfiguration('collision').perform(context).lower() == 'true'
@@ -138,6 +139,16 @@ def launch_setup(context):
             ],
         )
         control_nodes.append(factr_vx300s_node)
+        if use_mock_hardware and sim_leader_gui:
+            sim_leader_gui_node = Node(
+                package='joint_state_publisher_gui',
+                executable='joint_state_publisher_gui',
+                name='factr_sim_leader_gui',
+                namespace=robot_name,
+                output='screen',
+                remappings=[('joint_states', 'leader/joint_states')],
+            )
+            control_nodes.append(sim_leader_gui_node)
 
     # 3. MoveIt & Collision Avoidance Pipeline
     if collision:
@@ -278,6 +289,11 @@ def generate_launch_description():
             'end_effector',
             default_value=PathJoinSubstitution([LaunchConfiguration('robot_name'), 'ee_gripper_link']),
             description='End effector link frame name',
+        ),
+        DeclareLaunchArgument(
+            'sim_leader_gui',
+            default_value='false',
+            description='Launch joint_state_publisher_gui for interactive simulated FACTR leader control when use_mock_hardware:=true',
         ),
         # MoveIt & Collision arguments
         DeclareLaunchArgument(
