@@ -1,314 +1,363 @@
 # Morpheus2
 
-This repository combines UR and Trossen robot drivers, multiple hand controller types, robot and environment simulation, tools for collision and trajectory guidance and visualization, and data collection. It is currently in active development, and not all commits will be stable.
+**ROS 2 Jazzy workspace for assistive robotics, robotic teleoperation, obstacle-aware haptic feedback, and human-robot interaction experiments.**
 
-All software and documentation herein is distributed under a GPL-3.0-only License. See file "COPYING" for details.
+> Morpheus2 is free software distributed under the terms of the GNU General Public License v3.0 (GPL-3.0-only). See the `COPYING` file for full license terms.
+>
+> Maintained by Brian Sanyu Huo ([bshuo@ucdavis.edu](mailto:bshuo@ucdavis.edu)) at the [HRVIP Lab](https://hrvip.ucdavis.edu/), UC Davis.
+>
+> For an interactive workspace walkthrough (launch command builder, FACTR config plots, CSV log explorer, and test runner), open [morpheus2_walkthrough.ipynb](./morpheus2_walkthrough.ipynb).
 
-The current primary author and maintainer of this repository is Brian Sanyu Huo (bshuo@ucdavis.edu) at the Human/Robotics/Vehicle Integration & Performance Laboratory at the University of California, Davis (https://hrvip.ucdavis.edu/).
+---
 
-# Morpheus2 Install Instructions
+## Table of Contents
 
-## 1. Install Docker
+- [Workspace Architecture](#workspace-architecture)
+- [Installation & Docker Setup](#installation--docker-setup)
+- [Hardware Setup (HRVIP Lab)](#hardware-setup-hrvip-lab)
+- [Software Launch Instructions](#software-launch-instructions)
+  - [All-in-One Launch Files](#all-in-one-launch-files)
+  - [FACTR Teleoperation & Interactive Simulation](#factr-teleoperation--interactive-simulation)
+  - [Modular Package Launches](#modular-package-launches)
+  - [Legacy GELLO Leader-Follower](#legacy-gello-leader-follower)
+- [Arduino Haptics Setup (`/dev/arduino`)](#arduino-haptics-setup-devarduino)
+- [Pupil Neon Eye-Tracking Network Check](#pupil-neon-eye-tracking-network-check)
+- [Testing & Verification](#testing--verification)
+- [Lab Reference](#lab-reference)
 
-### Windows: Install Docker Desktop
+---
 
-Visit the Docker website and download the installer:  
-https://www.docker.com/products/docker-desktop/
+## Workspace Architecture
 
-### Linux: Install Docker Engine via apt
+The repository sits inside `/root/ros2_ws/src` in the Docker container and uses ROS 2 Jazzy (`rmw_cyclonedds_cpp`), MoveIt 2, Pinocchio, and Gazebo Harmonic.
 
-Visit the Docker website and follow all instructions:
-https://docs.docker.com/engine/install/ubuntu/
+| Package | Purpose | Key Files / Entrypoints |
+| --- | --- | --- |
+| `morpheus_main` | Top-level orchestration launch files | `ur_main.launch.py`, `trossen_main.launch.py` |
+| `morpheus_driver` | Robot drivers, end-effector pose publisher, gripper action servers | `ur_control.launch.py`, `xsarm_control.launch.py`, `ee_pose_publisher.py`, `robotiq_action_controller.py`, `onrobot_action_controller.py` |
+| `morpheus_teleop` | Gamepad, Xbox 360, and keyboard-to-Joy twist teleoperation | `gamepad_twist.launch.py`, `key_gamepad_twist.launch.py`, `xbox360_twist.launch.py` |
+| `morpheus_moveit` | MoveIt 2 & MoveIt Servo configurations | `ur_moveit.launch.py`, `xsarm_moveit.launch.py` |
+| `morpheus_description` | URDF/Xacro models, SRDF scenes, calibration YAML, RViz configs, obstacle meshes | — |
+| `morpheus_collision` | Distance-field collision monitoring (`collision/yaw/contact`) and Jacobian-transpose repulsion (`collision/torques`) | `collision.launch.py` |
+| `morpheus_haptics` | Serial bridge to wearable vibrotactile Arduino sleeves/bands | `collision_send.launch.py` |
+| `morpheus_trajectory` | Named-target MoveIt actions, goal haptics, and trajectory visualization | `move_to_named_target_action_server.launch.py`, `goal_haptics.launch.py`, `trajectory.launch.py` |
+| `morpheus_spawner` | Dynamic MoveIt collision object spawner and attacher | `spawner.launch.py` |
+| `morpheus_sim` | Gazebo Harmonic simulation launches | `ur5e_gazebo.launch.py`, `morpheus_gazebo.launch.py` |
+| `morpheus_data` | Session orchestration and synchronized CSV / MCAP rosbag2 recording | `data.launch.py` |
+| `morpheus_analysis` | Post-hoc CSV analysis and plotting utilities | `analysis.launch.py`, `scripts/analysis.py` |
+| `morpheus_msgs` | Custom `.msg`, `.srv`, and `.action` interfaces | — |
+| `morpheus_gui` | Placeholder package for future Qt/PyQt6 GUI development | — |
 
-## 2. Install Docker extension in VScode
+Key submodules in `src/submodules/` include `FACTR_Teleop` (bilateral force-feedback leader-follower teleoperation), `gello_software`, `DynamixelSDK`, and the Trossen/Universal Robots ROS 2 stacks.
 
-If not already installed, download VSCode:  
-https://code.visualstudio.com/download
+---
 
-1. Open VScode. You can do this quickly by right-clicking on the desktop, opening a terminal, and entering `code`.  
-2. On the left sidebar, find and select the Extensions tab.  
-3. Search for and install the following extensions:  
-    1. Docker
-    2. Remote Development.
+## Installation & Docker Setup
 
-## 3. Clone Morpheus Git repository
+### 1. Prerequisites
+- Install [Docker Engine / Docker Desktop](https://docs.docker.com/engine/install/) with NVIDIA Container Toolkit if using GPU acceleration.
+- Install [VS Code](https://code.visualstudio.com/download) with the **Docker** and **Dev Containers** / **Remote Development** extensions.
 
-In a terminal, navigate to an appropriate directory.  
-1. Run the following to clone Morpheus:  
+### 2. Clone Repository & Submodules
+
+```bash
+git clone https://github.com/huoshengyu/Morpheus2
+cd Morpheus2
+git submodule update --init --recursive
 ```
-mkdir morpheus2_git
-cd morpheus2_git
-git clone https://github.com/huoshengyu/Morpheus2  
-```  
-2. Clone and update all submodules:
+
+### 3. Build and Start the Container
+
+Use the base `compose.yml` combined with the host-specific override (`compose.ubuntu.yml` on native Ubuntu Linux, or `compose.wsl.yml` on WSL2):
+
+```bash
+# Native Ubuntu Linux (uses host networking and local X11/Wayland sockets)
+docker compose -f compose.yml -f compose.ubuntu.yml up -d --build
+
+# Windows WSL2 (uses WSLg X11/Wayland/PulseAudio mounts)
+docker compose -f compose.yml -f compose.wsl.yml up -d --build
 ```
-git submodule update --init --recursive --checkout --progress
-```
 
-## 4. Build the Docker image:
+The container (`morpheus2`) mounts this directory to `/root/ros2_ws/src`, targets ROS 2 Jazzy on Ubuntu 24.04 with CUDA 13.3, and includes a Python 3.12 virtual environment at `/root/ros2_ws/.venv`.
 
-In a terminal, check that the current directory is morpheus2_git.  
-1. Build the Docker image:
-```
-docker compose build
-```
-2. Check that the build completes without errors (red messages). Warnings (yellow messages) are acceptable.
-You do not need to rebuild the docker image unless you make changes to the Dockerfile.
+### 4. Attach VS Code & Configure Display Forwarding
 
-## 5. Start the Docker container:
+1. Open VS Code, click the **Docker** icon in the left sidebar, right-click the running `morpheus2` container, and select **Attach Visual Studio Code**.
+2. To forward GUI applications (RViz, Gazebo, Matplotlib) on Ubuntu Linux, run on the **host** terminal before launching GUIs inside the container:
 
-To start the docker container on first run:
-1. Run the following:
-```
-docker compose up
-```
-On future runs, repeat the above, or:  
-1. In VScode, on the left sidebar, find and select the Docker tab.  
-2. Right click on the Morpheus Docker container and select "Start".
+   ```bash
+   xhost +
+   w
+   ```
 
-## 6. Open a VSCode window in the Docker container:
+   Note the `TTY` display value (for example `:1` or `:0`), then inside the container terminal set:
 
-In VScode, on the left sidebar:  
-1. Find and select the Docker tab.  
-2. Right click on the morpheus docker container and select "Attach Visual Studio Code".
+   ```bash
+   export DISPLAY=:1
+   ```
 
-<div class="alert alert-block alert-info">
-<b>NOTE:</b> You should now have two VSCode windows: One outside the Docker container and one inside the Docker container. The one inside the Docker container will have a blue bar on the bottom left showing the container name.
-</div>
+### 5. Build the ROS 2 Workspace
 
-## 7. Check display settings:
+Inside the container at `/root/ros2_ws`:
 
-To allow RVIZ and/or Gazebo to open:  
-1. Outside the Docker container, allow connection to the display:  
-```
-xhost +
-```
-2. You may need to manually set the `DISPLAY` environment variable to one of the active displays if it did not set correctly.
-    1. Outside the Docker container, list active displays:  
-        ```
-        w
-        ```
-
-    2. Inside the Docker container, check what `DISPLAY` is set to:  
-        ```
-        echo $DISPLAY
-        ```
-    3. Set `DISPLAY` to match a result from `w`. For example, if `w` shows that display `:1` exists:  
-        ```
-        export DISPLAY=:1
-        ```
-
-## 8. Build:
-
-1. Open a new terminal (In VSCode, on the top bar, click "Terminal" and select "New Terminal").  
-2. Build catkin workspace in the new terminal (must do on first run and whenever C code is changed):
-```
+```bash
 colcon build --symlink-install
+source install/setup.bash
 ```
 
-# Morpheus2 Hardware Launch Instructions (Soecific to HRVIP lab configuration)
+*(Ensure `source /opt/ros/jazzy/setup.bash` and `source /root/ros2_ws/install/setup.bash` are active in every new terminal.)*
 
-## 1. Power on the computer
+---
 
-<div class="alert alert-block alert-info">
-<b>NOTE:</b> Turn on the computer first so that indicator lights on any connected devices will also power on. The computer should boot into Ubuntu. If it is a dual boot and boots into the wrong OS, hold F12 on startup to access the boot menu.
-</div>
+## Hardware Setup (HRVIP Lab)
 
-## 2. Power on the controller  
+### Powering On Equipment
 
-IRSS (miniature robot) controller:  
-1. Plug power cable into a power outlet and the power supply board (larger board)
-2. Plug USB cable into the computer's USB port and the U2D2 board (smaller plastic-cased board)
-3. Flip the power supply board's power switch ON (dot side pressed down)
-4. Verify that the red light on the power supply board is on.
+- **FACTR / IRSS Leader Arm:** Plug the 12V power brick into the AC outlet and the USB cable into the host PC.
+- **Gamepad / PS4 Controller:** Plug in via USB or connect over Bluetooth before launching teleop.
+- **UR5e Arm:** Power on the control box. Ensure the teach pendant mode matches your operation mode (see below).
+- **Trossen ViperX 300 S (VX300s):** Plug in the 12V power adapter and connect the U2D2 USB controller to the host PC.
+- **OnRobot RG2-FT:** Plug in the Ethernet cable from the OnRobot compute box to the switch (green LEDs indicate link), and connect the black power cable at the base of the robot.
+- **Robotiq 2f-85:** Connect the RS-485 USB adapter to the host PC.
 
-Playstation 4 controller:  
-1. Plug into computer's USB port.  
-2. Verify that the blue light on the front of the controller is on.
+### UR5e Teach Pendant: Remote vs. Local Control
 
-## 3. Power on the robot   
+1. Unlock the screen with the pendant password (or check the password noted on the control box).
+2. In the top-right dropdown next to the hamburger menu, switch between **Remote Control** and **Local Control**:
+   - **Local Control:** Move the arm manually via the pendant or Freedrive, and start the External Control program if required.
+   - **Remote Control:** Required for ROS 2 `ur_robot_driver` control. Also verify **Installation -> External Control** matches your host IP and port configuration.
+3. On the bottom-left power indicator, power on the robot and release brakes until the status turns **Green**.
 
-UR robot:  
-1. Press the power button on the Universal Robots Teach Pendant (the small monitor attached to the UR's control box). Wait for the teach pendant to start up.   
-2. Open the boot menu (red dot in the bottom left corner) and start the robot itself.
+---
 
-Trossen robot:  
-1. Plug power cable into a power outlet and the power supply board (larger board)
-2. Plug USB cable into the computer's USB port and the U2D2 board (smaller plastic-cased board)
-3. Press the power button on the side of the robot
-4. Verify that the red light on the power supply board is on.
+## Software Launch Instructions
 
-## 4. Power on the gripper 
+### All-in-One Launch Files
 
-OnRobot RG2-FT gripper:  
-1. Plug power cable into power outlet
-2. Plug green control cable into OnRobot gripper
-3. Plug ethernet cable into ethernet adapter (which is also plugged in to the computer and robot control box)
-4. Verify that light on side of gripper turns green.
+Use `morpheus_main` to launch the robot driver, MoveIt 2 / Servo, teleop controller, optional collision avoidance, haptics, object spawner, and data logger together.
 
-Robotiq 2f-85 gripper:
-1. Powered automatically by the robot.
-2. Verify that light on side of gripper turns blue.
+#### Universal Robots (`ur_main.launch.py`)
 
-## 5. UR5e: Set the robot control mode
+Key arguments and defaults:
+- `ur_type` (default: `ur5e`)
+- `robot_ip` (default: `192.168.1.102`)
+- `use_mock_hardware` (`false` | `true`, default: `false`)
+- `use_sim_time` (`false` | `true`, default: `false`)
+- `ee_type` (`""` | `robotiq` | `onrobot`, default: `""`)
+- `controller` (`""` | `gamepad` | `ps4` | `xbox` | `keyboard` | `leader_follower` | `factr`, default: `gamepad`)
+- `frame_id` (default: `base_link`)
+- `sim_leader_gui` (`false` | `true`, default: `false`)
+- `collision` (`false` | `true`, default: `false`)
+- `collision_haptics` (`false` | `true`, default: `false`)
+- `launch_rviz` (`true` | `false`, default: `true`)
+- `spawner` (`false` | `true`, default: `false`)
+- `data` (`false` | `true`, default: `false`)
 
-If using IRSS controller:  
-1. Set the robot to remote control using the Teach Pendant. The button is near the top right of the Teach Pendant's screen.
+Examples:
 
-If using Xbox/Playstation controller:  
-1. Set the robot to local control using the Teach Pendant. The button is near the top right of the Teach Pendant's screen.
-2. On the Programs tab, load and start ros_control. You may need to perform this step after the Morpheus bringup launch file is running.
+```bash
+# UR5e mock hardware with keyboard twist teleop, collision, and spawner
+ros2 launch morpheus_main ur_main.launch.py \
+  use_mock_hardware:=true controller:=keyboard collision:=true spawner:=true
 
-# Morpheus Software Launch Instructions
-
-## 1. Windows: Launch Docker Desktop
-
-Open Docker Desktop and allow ~1 minute to start up.
-
-This step is not necessary on Linux.
-
-## 2. Open VSCode
-
-Open a new terminal and enter `code`.
-
-## 3. Start the Docker container
-
-In VSCode, on the left sidebar:
-1. Select the Docker extension tab
-2. Right click on the Morpheus2 Docker container and select "Attach Visual Studio Code"
-
-## 4. Launch Morpheus2:
-
-### All at once:
-
-Inside the Docker container:  
-```
-ros2 launch morpheus_main ur_main.launch.py
+# Real UR5e with Robotiq gripper, gamepad teleop, collision haptics, and data logging
+ros2 launch morpheus_main ur_main.launch.py \
+  robot_ip:=192.168.1.102 ee_type:=robotiq controller:=gamepad \
+  collision:=true collision_haptics:=true data:=true
 ```
 
-### Part by part:
+#### Trossen Robotics (`trossen_main.launch.py`)
 
-Inside the Docker container:  
-1. Open UR robot in simulation:
-    ```
-    ros2 launch morpheus_driver ur_control.launch.py use_mock_hardware:=true
-    ```
-2. Open a new terminal. Start the keyboard control node.
-    ```
-    ros2 launch morpheus_teleop key_ps4_twist.launch.py
-    ```
-3. Open a new terminal. Start the collision tracking node (and display nearest collisions in Rviz):
-    ```
-    ros2 launch morpheus_collision collision.launch.py
-    ```
-3. Open a new terminal. Start the data recording node:
-    ```
-    ros2 launch morpheus_data data.launch.py
-    ```
-4. Open a new terminal. Start the goal haptics node:
-    ```
-    ros2 launch morpheus_trajectory goal_haptics.launch.py
-    ```
+Key arguments and defaults:
+- `robot_model` (default: `vx300s`)
+- `robot_name` (defaults to `robot_model`)
+- `use_mock_hardware` (`false` | `true`, default: `false`)
+- `use_sim_time` (`false` | `true`, default: `false`)
+- `controller` (`gamepad` | `ps4` | `keyboard` | `leader_follower` | `factr` | `none`, default: `gamepad`)
+- `frame_id` (defaults to `<robot_name>/base_link`)
+- `end_effector`
+- `sim_leader_gui` (`false` | `true`, default: `false`)
+- `collision` (`false` | `true`, default: `false`)
+- `collision_haptics` (`false` | `true`, default: `false`)
+- `launch_rviz` (`true` | `false`, default: `true`)
+- `spawner` (`false` | `true`, default: `false`)
+- `data` (`false` | `true`, default: `false`)
 
-## 5. Launch the IRSS
+Examples:
 
-Inside the Docker container:  
-1. Check that the robot is near the home position and not near any possibe collisions. Launching the IRSS will cause the robot to move to the home position.
-2. Open a new terminal. Start the IRSS node:
-```
-./submodules/gello_software/run_gello_onrobot.sh
-```
-OR:
-```
-./submodules/gello_software/run_gello_robotiq.sh
-```
-3. Check the joint angles. The IRSS will not start unless the joint angles of the controller also match the home position.
-4. Repeat steps 2-3 until the IRSS is correctly launched.
+```bash
+# VX300s mock hardware with keyboard twist teleop
+ros2 launch morpheus_main trossen_main.launch.py \
+  robot_model:=vx300s use_mock_hardware:=true controller:=keyboard
 
-# Morpheus2 Software Arduino Side
-Before running the experiment, provide one of two sleeves (collision avoidance = long sleeve, trajectory guidance = short sleeve)
-Set up the Arduino serial connectivity:
-1. Ctrl + T (open terminal on the UBUNTU)
-2. Type
-```
-ls -l /dev/arduino
-```
-3. Expected output:
-```
-/dev/arduino -> ttyUSB1 or ttyUSB0
-```
-Optional 4. If output does not look like the above:
-```
-sudo nano /etc/udev/rules.d/99-arduino.rules
-```
-Optional 5. Copy and paste it, then save it (Ctrl+S -> Ctrl+X)
-```
-SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="arduino"
-```
-5. If output does look like the above: (you can skip Optional 4 & Optional 5) Type the below
-```
-sudo udevadm control --reload-rules
-```
-```
-sudo udevadm trigger
+# Real VX300s with gamepad, collision, haptics, and spawner
+ros2 launch morpheus_main trossen_main.launch.py \
+  robot_model:=vx300s controller:=gamepad collision:=true collision_haptics:=true spawner:=true
 ```
 
-# UC Davis experimental settings
+---
 
-## 1. Ubuntu: Open the terminal
-Open terminal first with a short key: "CTRL+ALT+T"
+### FACTR Teleoperation & Interactive Simulation
 
-## 2. On the Ubutu terminal, check the connectivity of eye-tracking:
-Open Pupil Neon Companion App: Click the "Top-Right corner icon" on the main page.
-You can find the IP-Address. Then,
-```
-ping <IP-Address>
-```
-Then, you can see similar output (e.g., "64 bytes from 192.168.0.102: icmp_seq=1 ttl=64 time=369 ms")
-```
-sudo tcpdump -i wlo1 udp port 16571
-```
-Test whether the Pupil headset (Neon or eye-tracking) is sending broadcast / discovery packets on the network.
+Setting `controller:=factr` automatically configures `forward_position_controller` on both `ur_main.launch.py` and `trossen_main.launch.py`, starts `factr_teleop_ur_ros` (`ur5e.yaml` or `vx300s.yaml`), and pairs with `collision:=true` for bilateral collision resistance.
 
-## 3. Allow connection to the display
-1. Outside the Docker container, allow connection to the display:  
-```
-xhost +
-```
-2. You may need to manually set the `DISPLAY` environment variable to one of the active displays if it did not set correctly.
-    1. Outside the Docker container, list active displays:  
-        ```
-        w
-        ```
-    2. Inside the Docker container, check what `DISPLAY` is set to:  
-        ```
-        echo $DISPLAY
-        ```
-    3. Set `DISPLAY` to match a result from `w`. For example, if `w` shows that display `:1` exists:  
-        ```
-        export DISPLAY=:1
-        ```
-## 4. Open VS code on the Ubuntu terminal
-```
-code
-```
-## 5. Start the Docker container
-Before, check the path directory: "bear@BEAR:~/morpheus_git/Morpheus"
-If yes, 
-```
-docker compose up
-```
-In VSCode, on the left sidebar:
-1. Select the Docker extension tab
-2. Right click on the Morpheus Docker container and select "Attach Visual Studio Code"
+**Real hardware FACTR:**
 
-## 6. Launch Morpheus:
-```
-roslaunch morpheus_hera cpne.launch
+```bash
+# UR5e with physical FACTR leader arm
+ros2 launch morpheus_main ur_main.launch.py \
+  robot_ip:=192.168.1.102 controller:=factr collision:=true
+
+# VX300s with physical FACTR leader arm
+ros2 launch morpheus_main trossen_main.launch.py \
+  robot_model:=vx300s controller:=factr collision:=true
 ```
 
+**Interactive simulation (without physical leader or follower hardware):**
 
-# Additional Installation Notes
+1. **GUI joint sliders (`sim_leader_gui:=true`):** launches `joint_state_publisher_gui` mapped to `leader/joint_states` alongside `use_mock_hardware:=true controller:=factr`:
 
-Morpheus Student Group Notion:  
-https://www.notion.so/Morpheus-Student-Group-4d9b4c5947c34823b4dcc76b30b47f8b
+   ```bash
+   # VX300s FACTR simulation with joint slider GUI
+   ros2 launch morpheus_main trossen_main.launch.py \
+     robot_model:=vx300s use_mock_hardware:=true controller:=factr sim_leader_gui:=true
+
+   # UR5e FACTR simulation with joint slider GUI
+   ros2 launch morpheus_main ur_main.launch.py \
+     use_mock_hardware:=true controller:=factr sim_leader_gui:=true
+   ```
+
+2. **Simulated Dynamixel leader node (`factr_sim_leader`):** for interactive leader motion / torque feedback testing without hardware, launch the main stack without `sim_leader_gui:=true` and run `factr_sim_leader` in a second sourced terminal:
+
+   ```bash
+   # For VX300s
+   ros2 run factr_teleop factr_sim_leader --config vx300s.yaml --ros-args -r __ns:=/vx300s
+
+   # For UR5e
+   ros2 run factr_teleop factr_sim_leader --config ur5e.yaml --ros-args -r __ns:=/ur5e
+   ```
+
+---
+
+### Modular Package Launches
+
+If you prefer running subsystems individually across separate terminals:
+
+```bash
+# Robot drivers
+ros2 launch morpheus_driver ur_control.launch.py
+ros2 launch morpheus_driver xsarm_control.launch.py
+
+# MoveIt 2 & Servo
+ros2 launch morpheus_moveit ur_moveit.launch.py
+ros2 launch morpheus_moveit xsarm_moveit.launch.py
+
+# Teleop twist inputs
+ros2 launch morpheus_teleop key_gamepad_twist.launch.py
+ros2 launch morpheus_teleop gamepad_twist.launch.py
+ros2 launch morpheus_teleop xbox360_twist.launch.py
+
+# Collision monitoring, haptics, and dynamic obstacle spawner
+ros2 launch morpheus_collision collision.launch.py
+ros2 launch morpheus_haptics collision_send.launch.py serial_port:=/dev/arduino protocol:=sleeve mock_mode:=false
+ros2 launch morpheus_spawner spawner.launch.py
+
+# Trajectory actions and goal haptics
+ros2 launch morpheus_trajectory move_to_named_target_action_server.launch.py
+ros2 launch morpheus_trajectory goal_haptics.launch.py
+ros2 launch morpheus_trajectory trajectory.launch.py
+
+# Data recording (CSV & optional MCAP bag) and post-hoc analysis
+ros2 launch morpheus_data data.launch.py base_dir:=/root/ros2_ws/data record_csv:=true record_bag:=false subject_id:=subject_01 task_name:=teleoperation trial:=1
+ros2 launch morpheus_analysis analysis.launch.py
+
+# Gazebo Harmonic simulation
+ros2 launch morpheus_sim ur5e_gazebo.launch.py
+ros2 launch morpheus_sim morpheus_gazebo.launch.py
+```
+
+`collision_send.launch.py` supports `protocol:=sleeve` (`morpheus_haptic_driver.ino`), `protocol:=band` (`vibro_serial.ino`), and `mock_mode:=true` for testing without an attached microcontroller.
+
+---
+
+### Legacy GELLO Leader-Follower
+
+For older GELLO (`leader_follower`) setups using helper scripts inside the `gello_software` submodule:
+
+```bash
+# UR5e + OnRobot RG2-FT
+./src/submodules/gello_software/run_gello_onrobot.sh
+
+# UR5e + Robotiq 2f-85
+./src/submodules/gello_software/run_gello_robotiq.sh
+```
+
+---
+
+## Arduino Haptics Setup (`/dev/arduino`)
+
+On the **host** Linux machine, create a persistent udev symlink so the Arduino serial bridge always appears at `/dev/arduino`:
+
+1. Create `/etc/udev/rules.d/99-arduino.rules`:
+
+   ```bash
+   sudo nano /etc/udev/rules.d/99-arduino.rules
+   ```
+
+2. Add the udev rule (matches the CH340 USB-serial adapter; adjust `idVendor` / `idProduct` from `lsusb` if your board differs):
+
+   ```udev
+   SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="arduino"
+   ```
+
+3. Reload udev rules and verify the symlink:
+
+   ```bash
+   sudo udevadm control --reload-rules
+   sudo udevadm trigger
+   ls -l /dev/arduino
+   ```
+
+---
+
+## Pupil Neon Eye-Tracking Network Check
+
+When streaming gaze/IMU data over UDP from the Pupil Neon companion phone on the lab Wi-Fi:
+
+1. Connect both the host PC and the Pupil Neon companion device to the lab wireless router.
+2. Ping the companion phone IP (check the phone's Wi-Fi settings) from the host PC:
+
+   ```bash
+   ping 192.168.1.113
+   ```
+
+3. Verify UDP packets on port `16571` (`wlo1` interface):
+
+   ```bash
+   sudo tcpdump -i wlo1 udp port 16571
+   ```
+
+   If packets do not arrive, confirm the companion app is actively streaming and verify host firewall rules for port `16571`.
+
+---
+
+## Testing & Verification
+
+Run the ROS 2 package unit and integration tests from `/root/ros2_ws`:
+
+```bash
+colcon test --packages-select morpheus_collision morpheus_driver morpheus_data morpheus_analysis morpheus_spawner
+colcon test-result --verbose
+```
+
+Run the FACTR simulated leader tests directly with `pytest`:
+
+```bash
+pytest src/submodules/FACTR_Teleop/src/factr_teleop/test/test_sim_leader.py
+```
+
+---
+
+## Lab Reference
+
+- Additional UC Davis HRVIP lab notes & setup documentation: [Morpheus Student Group (Notion)](https://www.notion.so/Morpheus-Student-Group-4d9b4c5947c34823b4dcc76b30b47f8b)
