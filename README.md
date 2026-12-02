@@ -141,11 +141,12 @@ Use `morpheus_main` to launch the robot driver, MoveIt 2 / Servo, teleop control
 Key arguments and defaults:
 - `ur_type` (default: `ur5e`)
 - `robot_ip` (default: `192.168.1.102`)
-- `use_mock_hardware` (`false` | `true`, default: `false`)
+- `use_mock_hardware` (`false` | `true`, default: `false` — follower robot mock hardware)
 - `use_sim_time` (`false` | `true`, default: `false`)
 - `ee_type` (`""` | `robotiq` | `onrobot`, default: `""`)
 - `controller` (`""` | `gamepad` | `ps4` | `xbox` | `keyboard` | `leader_follower` | `factr`, default: `gamepad`)
 - `frame_id` (default: `base_link`)
+- `use_mock_leader` (`""` | `false` | `true`, default: `""` — matches `use_mock_hardware` unless explicitly overridden)
 - `sim_leader_gui` (`false` | `true`, default: `false`)
 - `collision` (`false` | `true`, default: `false`)
 - `collision_haptics` (`false` | `true`, default: `false`)
@@ -171,11 +172,12 @@ ros2 launch morpheus_main ur_main.launch.py \
 Key arguments and defaults:
 - `robot_model` (default: `vx300s`)
 - `robot_name` (defaults to `robot_model`)
-- `use_mock_hardware` (`false` | `true`, default: `false`)
+- `use_mock_hardware` (`false` | `true`, default: `false` — follower robot mock hardware)
 - `use_sim_time` (`false` | `true`, default: `false`)
 - `controller` (`gamepad` | `ps4` | `keyboard` | `leader_follower` | `factr` | `none`, default: `gamepad`)
 - `frame_id` (defaults to `<robot_name>/base_link`)
 - `end_effector`
+- `use_mock_leader` (`""` | `false` | `true`, default: `""` — matches `use_mock_hardware` unless explicitly overridden)
 - `sim_leader_gui` (`false` | `true`, default: `false`)
 - `collision` (`false` | `true`, default: `false`)
 - `collision_haptics` (`false` | `true`, default: `false`)
@@ -201,7 +203,7 @@ ros2 launch morpheus_main trossen_main.launch.py \
 
 Setting `controller:=factr` automatically configures `forward_position_controller` on both `ur_main.launch.py` and `trossen_main.launch.py`, starts `factr_teleop_ur_ros` (`ur5e.yaml` or `vx300s.yaml`), and pairs with `collision:=true` for bilateral collision resistance.
 
-**Real hardware FACTR:**
+**Real hardware FACTR + real follower:**
 
 ```bash
 # UR5e with physical FACTR leader arm
@@ -211,6 +213,18 @@ ros2 launch morpheus_main ur_main.launch.py \
 # VX300s with physical FACTR leader arm
 ros2 launch morpheus_main trossen_main.launch.py \
   robot_model:=vx300s controller:=factr collision:=true
+```
+
+**Real hardware FACTR + simulated/mock follower:**
+
+```bash
+# Physical FACTR leader controlling mock UR5e follower (with collision resistance)
+ros2 launch morpheus_main ur_main.launch.py \
+  use_mock_hardware:=true use_mock_leader:=false controller:=factr collision:=true
+
+# Physical FACTR leader controlling mock VX300s follower (with collision resistance)
+ros2 launch morpheus_main trossen_main.launch.py \
+  robot_model:=vx300s use_mock_hardware:=true use_mock_leader:=false controller:=factr collision:=true
 ```
 
 **Interactive simulation (without physical leader or follower hardware):**

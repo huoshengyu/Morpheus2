@@ -45,6 +45,7 @@ def launch_setup(context):
     controller = LaunchConfiguration('controller').perform(context)
     frame_id = LaunchConfiguration('frame_id').perform(context)
     end_effector = LaunchConfiguration('end_effector').perform(context)
+    use_mock_leader_arg = LaunchConfiguration('use_mock_leader').perform(context).strip().lower()
     sim_leader_gui = LaunchConfiguration('sim_leader_gui').perform(context).lower() == 'true'
     
     # MoveIt & Collision arguments
@@ -126,6 +127,11 @@ def launch_setup(context):
             )
         )
     elif controller in ['leader_follower', 'factr']:
+        mock_leader = (
+            use_mock_leader_arg == 'true'
+            if use_mock_leader_arg in ['true', 'false']
+            else use_mock_hardware
+        )
         factr_vx300s_node = Node(
             package='factr_teleop',
             namespace=robot_name,
@@ -133,13 +139,13 @@ def launch_setup(context):
             name='factr_teleop_vx300s',
             output='screen',
             parameters=[
-                {'use_mock_hardware': use_mock_hardware},
+                {'use_mock_hardware': mock_leader},
                 {'config_file': 'vx300s.yaml'},
                 {'use_sim_time': use_sim_time.perform(context).lower() == 'true'},
             ],
         )
         control_nodes.append(factr_vx300s_node)
-        if use_mock_hardware and sim_leader_gui:
+        if mock_leader and sim_leader_gui:
             sim_leader_gui_node = Node(
                 package='joint_state_publisher_gui',
                 executable='joint_state_publisher_gui',
@@ -266,7 +272,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'use_mock_hardware',
             default_value='false',
-            description='Use mock hardware driver if true',
+            description='Use mock hardware driver for the follower robot if true',
         ),
         DeclareLaunchArgument(
             'use_sim_time',
@@ -291,9 +297,15 @@ def generate_launch_description():
             description='End effector link frame name',
         ),
         DeclareLaunchArgument(
+            'use_mock_leader',
+            default_value='',
+            choices=['', 'true', 'false'],
+            description="Use mock hardware for the FACTR leader arm ('true', 'false', or '' to match use_mock_hardware)",
+        ),
+        DeclareLaunchArgument(
             'sim_leader_gui',
             default_value='false',
-            description='Launch joint_state_publisher_gui for interactive simulated FACTR leader control when use_mock_hardware:=true',
+            description='Launch joint_state_publisher_gui for interactive simulated FACTR leader control when the leader uses mock hardware',
         ),
         # MoveIt & Collision arguments
         DeclareLaunchArgument(

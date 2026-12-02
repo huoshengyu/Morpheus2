@@ -45,6 +45,7 @@ def launch_setup(context):
     # Control arguments
     controller = LaunchConfiguration("controller").perform(context)
     frame_id = LaunchConfiguration("frame_id").perform(context)
+    use_mock_leader_arg = LaunchConfiguration("use_mock_leader").perform(context).strip().lower()
     sim_leader_gui = LaunchConfiguration("sim_leader_gui").perform(context).lower() == "true"
 
     # MoveIt & Collision arguments
@@ -135,19 +136,24 @@ def launch_setup(context):
             )
         )
     elif controller in ["leader_follower", "factr"]:
-        mock_hw = use_mock_hardware.perform(context).lower() == "true"
+        follower_mock_hw = use_mock_hardware.perform(context).lower() == "true"
+        mock_leader = (
+            use_mock_leader_arg == "true"
+            if use_mock_leader_arg in ["true", "false"]
+            else follower_mock_hw
+        )
         factr_node = Node(
             package="factr_teleop",
             executable="factr_teleop_ur_ros",
             name="factr_teleop_ur_ros",
             output="screen",
             parameters=[
-                {"use_mock_hardware": mock_hw},
+                {"use_mock_hardware": mock_leader},
                 {"use_sim_time": use_sim_time.perform(context).lower() == "true"},
             ],
         )
         control_nodes.append(factr_node)
-        if mock_hw and sim_leader_gui:
+        if mock_leader and sim_leader_gui:
             sim_leader_gui_node = Node(
                 package="joint_state_publisher_gui",
                 executable="joint_state_publisher_gui",
@@ -276,7 +282,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "use_mock_hardware",
             default_value="false",
-            description="Start robot with mock hardware mirroring command to its states.",
+            description="Start follower robot with mock hardware mirroring command to its states.",
         ),
         DeclareLaunchArgument(
             "use_sim_time",
@@ -315,8 +321,14 @@ def generate_launch_description():
             default_value="base_link",
         ),
         DeclareLaunchArgument(
+            "use_mock_leader",
+            default_value="",
+            choices=["", "true", "false"],
+            description="Use mock hardware for the FACTR leader arm ('true', 'false', or '' to match use_mock_hardware).",
+        ),
+        DeclareLaunchArgument(
             "sim_leader_gui",
-            description="Launch joint_state_publisher_gui for interactive simulated FACTR leader control when use_mock_hardware:=true.",
+            description="Launch joint_state_publisher_gui for interactive simulated FACTR leader control when the leader uses mock hardware.",
             default_value="false",
         ),
         # MoveIt & Collision arguments
