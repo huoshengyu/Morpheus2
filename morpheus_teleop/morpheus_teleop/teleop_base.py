@@ -36,16 +36,16 @@ class TeleopBase(Node):
         super().__init__(node_name)
 
     def publish(self, rotated_axes, msg):
-        return NotImplementedError
+        raise NotImplementedError
 
     def update(self, msg):
-        return NotImplementedError
+        raise NotImplementedError
 
 def main(args=None):
     try:
         rclpy.init(args=args)
         
-        teleop_base = TeleopBase()
+        teleop_base = TeleopBase('teleop_base')
 
         rclpy.spin(teleop_base)
     except (KeyboardInterrupt, ExternalShutdownException):

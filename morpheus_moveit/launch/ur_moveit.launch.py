@@ -176,7 +176,9 @@ def launch_setup(context):
     )
 
     # 4. MoveIt Servo Node (optional)
-    servo_yaml = load_yaml("ur_moveit_config", "config/ur_servo.yaml")
+    servo_yaml = load_yaml("morpheus_moveit", f"config/{ur_type.perform(context)}/ur_servo.yaml")
+    if servo_yaml is None:
+        servo_yaml = load_yaml("ur_moveit_config", "config/ur_servo.yaml")
     servo_params = {"moveit_servo": servo_yaml}
     servo_node = Node(
         namespace=node_ns,

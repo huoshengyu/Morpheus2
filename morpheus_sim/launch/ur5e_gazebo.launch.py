@@ -34,7 +34,7 @@ def generate_launch_description():
     controllers_file = PathJoinSubstitution([morpheus_sim_pkg_path, 'config', 'ur', 'ur5e', 'ur_controllers.yaml'])
     
     morpheus_description_pkg_path = FindPackageShare('morpheus_description')
-    description_file = PathJoinSubstitution([morpheus_description_pkg_path, 'urdf', 'scenes', 'ur_endeffector.urdf.xacro'])
+    description_file = PathJoinSubstitution([morpheus_sim_pkg_path, 'urdf', 'ur_gz.urdf.xacro'])
     rviz_config_file = PathJoinSubstitution([morpheus_description_pkg_path, 'rviz', 'morpheus_ur5e.rviz'])
     
     initial_joint_controller = 'cartesian_compliance_controller'
@@ -57,6 +57,8 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(
             [moveit_launch_file]),
         launch_arguments=[('ur_type', ur_type),
+                          ('robot_name', ''),
+                          ('ee_type', ''),
                           ('launch_servo', 'true'),
                           ('use_sim_time', 'true'),
                           ('launch_rviz', 'true')],

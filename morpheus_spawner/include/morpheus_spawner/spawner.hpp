@@ -127,7 +127,7 @@ public:
     void save(const moveit_msgs::msg::CollisionObject::SharedPtr& collision_object);
 
 private:
-
+    rclcpp::TimerBase::SharedPtr update_timer_;
 };
 
 #endif  // MORPHEUS_SPAWNER__SPAWNER_HPP_

@@ -21,7 +21,9 @@
 int main(int argc, char** argv)
 {
   rclcpp::init(argc, argv);
-  auto spawner_node = std::make_shared<SpawnerNode>();
+  rclcpp::NodeOptions options;
+  options.automatically_declare_parameters_from_overrides(true);
+  auto spawner_node = std::make_shared<SpawnerNode>(options);
   spawner_node->initialize();
   rclcpp::spin(spawner_node);
   rclcpp::shutdown();

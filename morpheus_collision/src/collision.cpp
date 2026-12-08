@@ -448,8 +448,7 @@ public:
             Eigen::MatrixXd jacobian;
             gsr->dfce_->state_->getJacobian(gsr->dfce_->state_->getJointModelGroup(arm_group_), gsr->dfce_->state_->getLinkModel(link_name), offset, jacobian);
 
-            // tau = J^T * Force (treating gradient as a linear force)
-            // Note: Jacobian is 6xN, we only use the linear part (top 3 rows)
+            // tau = J^T * wrench (6-DOF resultant force and moment)
             joint_torques += jacobian.transpose() * wrench;
         }
     }
@@ -489,10 +488,11 @@ public:
         poses = EigenSTL::vector_Isometry3d(gsr->gradients_.size());
 
         // The gsr_ (GroupStateRepresentation) contains gradients for each link and each attached object
+        // Gradients are in the planning (world) frame, so link poses must also be in global frame.
         for (std::size_t i = 0; i < gsr->gradients_.size(); ++i)
         {
-            Eigen::Isometry3d tip_pose = getRootPoseTip(robot_state, link_names[i]);
-            poses[i] = tip_pose;
+            const moveit::core::LinkModel* link = robot_state->getLinkModel(link_names[i]);
+            poses[i] = link ? robot_state->getGlobalLinkTransform(link) : Eigen::Isometry3d::Identity();
         }
     }
 
@@ -987,13 +987,12 @@ public:
     std::pair<bool, collision_detection::Contact> getNearestContact()
     {
         std::pair<bool, collision_detection::Contact> pair;
-        try
+        if (!sorted_contacts_.empty())
         {
             pair.second = sorted_contacts_[0];
             pair.first = true;
-            throw 0;
         }
-        catch (...)
+        else
         {
             collision_detection::Contact empty_contact;
             pair.second = empty_contact;
@@ -1212,9 +1211,10 @@ public:
         if (!marker_array_msg_.markers.empty())
         {
             for (auto& marker : marker_array_msg_.markers)
-            marker.action = visualization_msgs::msg::Marker::DELETE;
-
-            // marker_array_publisher_->publish(marker_array_msg_);
+            {
+                marker.action = visualization_msgs::msg::Marker::DELETE;
+            }
+            marker_array_publisher_->publish(marker_array_msg_);
         }
 
         // Move new markers into marker_array_msg_

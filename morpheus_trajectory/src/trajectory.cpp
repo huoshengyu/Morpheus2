@@ -142,6 +142,18 @@ class TrajectoryNode : public rclcpp::Node
             marker_array_publisher_ = this->create_publisher<visualization_msgs::msg::MarkerArray>("visualization_marker_array", 10);
         }
 
+        template <typename T>
+        bool getParamFlexible(const std::string& slash_name, T& out) const
+        {
+            std::string dot_name = slash_name;
+            std::replace(dot_name.begin(), dot_name.end(), '/', '.');
+            if (this->get_parameter(dot_name, out))
+            {
+                return true;
+            }
+            return this->get_parameter(slash_name, out);
+        }
+
         std::shared_ptr<rclcpp::Node> initialize()
         {
             // Instantiate PlanningSceneMonitor so existing PlanningScene can be found
@@ -213,7 +225,7 @@ class TrajectoryNode : public rclcpp::Node
             std::string goal_name_vector_param = this->get_parameter("goal/name_vector").as_string();
             std::string preset_value;
             if (!goal_preset_param.empty() &&
-                this->get_parameter("trajectory_presets/" + goal_preset_param, preset_value))
+                getParamFlexible("trajectory_presets/" + goal_preset_param, preset_value))
             {
                 goal_name_vector_ = splitString(preset_value, ' ');
                 RCLCPP_INFO(this->get_logger(), "Using goal/trajectory_name from parameter server");
@@ -239,20 +251,20 @@ class TrajectoryNode : public rclcpp::Node
                 geometry_msgs::msg::PoseStamped target;
                 target.header.stamp = this->get_clock()->now();
                 target.header.frame_id = "world";
-                this->get_parameter("goal/" + goal_name + "/goal_pose/position/x", target.pose.position.x);
-                this->get_parameter("goal/" + goal_name + "/goal_pose/position/y", target.pose.position.y);
-                this->get_parameter("goal/" + goal_name + "/goal_pose/position/z", target.pose.position.z);
-                this->get_parameter("goal/" + goal_name + "/goal_pose/orientation/x", target.pose.orientation.x);
-                this->get_parameter("goal/" + goal_name + "/goal_pose/orientation/y", target.pose.orientation.y);
-                this->get_parameter("goal/" + goal_name + "/goal_pose/orientation/z", target.pose.orientation.z);
-                this->get_parameter("goal/" + goal_name + "/goal_pose/orientation/w", target.pose.orientation.w);
+                getParamFlexible("goal/" + goal_name + "/goal_pose/position/x", target.pose.position.x);
+                getParamFlexible("goal/" + goal_name + "/goal_pose/position/y", target.pose.position.y);
+                getParamFlexible("goal/" + goal_name + "/goal_pose/position/z", target.pose.position.z);
+                getParamFlexible("goal/" + goal_name + "/goal_pose/orientation/x", target.pose.orientation.x);
+                getParamFlexible("goal/" + goal_name + "/goal_pose/orientation/y", target.pose.orientation.y);
+                getParamFlexible("goal/" + goal_name + "/goal_pose/orientation/z", target.pose.orientation.z);
+                getParamFlexible("goal/" + goal_name + "/goal_pose/orientation/w", target.pose.orientation.w);
                 target_vector_.push_back(target);
 
                 trajectory_msgs::msg::JointTrajectoryPoint joint_target;
                 std::vector<double> joint_positions(joint_names.size(), 0.0);
                 for (std::size_t i = 0; i < joint_names.size(); i++)
                 {
-                    this->get_parameter("goal/" + goal_name + "/goal_state/" + joint_names[i], joint_positions[i]);
+                    getParamFlexible("goal/" + goal_name + "/goal_state/" + joint_names[i], joint_positions[i]);
                 }
                 joint_target.positions = joint_positions;
                 preset_trajectory.points.push_back(joint_target);
@@ -260,17 +272,17 @@ class TrajectoryNode : public rclcpp::Node
                 geometry_msgs::msg::PoseStamped weights;
                 weights.header.stamp = this->get_clock()->now();
                 weights.header.frame_id = "world";
-                this->get_parameter("goal/" + goal_name + "/position_weights/x", weights.pose.position.x);
-                this->get_parameter("goal/" + goal_name + "/position_weights/y", weights.pose.position.y);
-                this->get_parameter("goal/" + goal_name + "/position_weights/z", weights.pose.position.z);
-                this->get_parameter("goal/" + goal_name + "/orientation_weights/x", weights.pose.orientation.x);
-                this->get_parameter("goal/" + goal_name + "/orientation_weights/y", weights.pose.orientation.y);
-                this->get_parameter("goal/" + goal_name + "/orientation_weights/z", weights.pose.orientation.z);
-                this->get_parameter("goal/" + goal_name + "/orientation_weights/w", weights.pose.orientation.w);
+                getParamFlexible("goal/" + goal_name + "/position_weights/x", weights.pose.position.x);
+                getParamFlexible("goal/" + goal_name + "/position_weights/y", weights.pose.position.y);
+                getParamFlexible("goal/" + goal_name + "/position_weights/z", weights.pose.position.z);
+                getParamFlexible("goal/" + goal_name + "/orientation_weights/x", weights.pose.orientation.x);
+                getParamFlexible("goal/" + goal_name + "/orientation_weights/y", weights.pose.orientation.y);
+                getParamFlexible("goal/" + goal_name + "/orientation_weights/z", weights.pose.orientation.z);
+                getParamFlexible("goal/" + goal_name + "/orientation_weights/w", weights.pose.orientation.w);
                 weight_vector_.push_back(weights);
 
                 double velocity = 0.1;
-                this->get_parameter("goal/" + goal_name + "/max_velocity_scaling_factor", velocity);
+                getParamFlexible("goal/" + goal_name + "/max_velocity_scaling_factor", velocity);
                 velocity_vector_.push_back(velocity);
 
                 RCLCPP_INFO_STREAM(this->get_logger(), "Retrieved goal " << goal_name << " from parameter server");
@@ -596,7 +608,7 @@ class TrajectoryNode : public rclcpp::Node
             Eigen::Affine3d forward;
             // Loop over the trajectory waypoints until a point far enough forward is found
             double dt = 1; // 1 second
-            double velocity = velocity_vector_[0]; // Just use the first velocity given. TODO: account for trajectory segments with different target velocities
+            double velocity = (segment_index_ < velocity_vector_.size()) ? velocity_vector_[segment_index_] : 0.1;
             double target_displacement = (A_nearest.inverse() * B_nearest).translation().norm() * interpolation_param_nearest; // Include an offset to match the nearest point's interpolated displacement along the trajectory
             target_displacement += dt * velocity; // Add on the desired forward motion
             double displacement = 0; // Count cumulative displacement
@@ -822,7 +834,7 @@ class TrajectoryNode : public rclcpp::Node
                 point_B.z = translation_B[2];
 
                 // If this is the target segment, increase the alpha
-                if (i == segment_index_-1)
+                if (segment_index_ > 0 && i == segment_index_ - 1)
                 {
                     traj_color.a = 0.5;
                 }

@@ -18,12 +18,38 @@
 
 import os
 import sys
+import yaml
 
+from ament_index_python.packages import get_package_share_directory
 import launch
 import launch_ros.actions
 
 
+def _flatten_yaml_params(data, prefix=''):
+    params = {}
+    if isinstance(data, dict):
+        for k, v in data.items():
+            key = f'{prefix}.{k}' if prefix else str(k)
+            params.update(_flatten_yaml_params(v, key))
+    else:
+        params[prefix] = data
+    return params
+
+
+def _load_trajectory_params():
+    share_dir = get_package_share_directory('morpheus_trajectory')
+    merged = {}
+    for rel in ('config/goal_transform.yaml', 'config/trajectory_presets.yaml'):
+        path = os.path.join(share_dir, rel)
+        if os.path.exists(path):
+            with open(path, 'r') as f:
+                loaded = yaml.safe_load(f) or {}
+            merged.update(_flatten_yaml_params(loaded))
+    return merged
+
+
 def generate_launch_description():
+    yaml_params = _load_trajectory_params()
     ld = launch.LaunchDescription([
         launch.actions.DeclareLaunchArgument(
             name='trajectory_name',
@@ -31,7 +57,7 @@ def generate_launch_description():
         ),
         launch.actions.DeclareLaunchArgument(
             name='goal_name_vector',
-            default_value='trossen_home hera_ceiling hera_floor hera_crouch_front hera_crouch_right hera_arch_over hera_arch_pick'
+            default_value='trossen_home hera_ceiling hera_floor hera_crouch_front hera_crouch_right hera_arch_over hera_arch_over_pick'
         ),
         launch.actions.DeclareLaunchArgument(
             name='arm_group',
@@ -59,6 +85,7 @@ def generate_launch_description():
             name='goal_vibration',
             output='screen',
             parameters=[
+                yaml_params,
                 {
                     'goal/name_vector': launch.substitutions.LaunchConfiguration('goal_name_vector')
                 },
@@ -75,6 +102,7 @@ def generate_launch_description():
             name='trajectory',
             output='screen',
             parameters=[
+                yaml_params,
                 {
                     'goal/name_vector': launch.substitutions.LaunchConfiguration('goal_name_vector')
                 },

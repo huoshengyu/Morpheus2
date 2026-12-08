@@ -45,7 +45,7 @@ class TrossenJoy(Node):
 
         # Parameters
         rate_hz = self.declare_parameter('publishing_rate', 50.0).value
-        self.joy_topic = self.declare_parameter('joy_topic', '/joy').value
+        self.joy_topic = self.declare_parameter('joy_topic', 'joy').value
         self.pose_topic = self.declare_parameter('pose_topic', 'target_frame').value
         self.wrench_topic = self.declare_parameter('wrench_topic', 'target_wrench').value
         self.arm_topic = self.declare_parameter('arm_topic', 'arm_controller/command').value

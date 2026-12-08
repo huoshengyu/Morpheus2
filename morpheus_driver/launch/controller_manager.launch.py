@@ -141,7 +141,6 @@ def launch_setup(context, *args, **kwargs):
             ("cartesian_force_controller/ft_sensor_wrench", "ft_sensor_wrench"),
             ("cartesian_compliance_controller/ft_sensor_wrench", "ft_sensor_wrench"),
         ],
-        prefix=['xterm -e gdb -ex run --args']
     )
 
     spawn_arm_controller_node = Node(

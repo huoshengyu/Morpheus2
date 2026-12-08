@@ -43,8 +43,8 @@ class DataRecorder(Node):
     def __init__(self, node_name='data_recorder'):
         super().__init__(node_name)
 
-        # Base configuration parameters
-        default_base_dir = os.path.expanduser('/root/ros2_ws/data')
+        # Base configuration parameters (prefer /root/ros2_ws/data inside Docker, else ~/morpheus_data)
+        default_base_dir = '/root/ros2_ws/data' if os.path.isdir('/root/ros2_ws') else os.path.expanduser('~/morpheus_data')
         self.declare_parameter('base_dir', default_base_dir)
         self.declare_parameter('basename_topic', '/UCDsession/csv_basename')
         self.declare_parameter('log_rate_hz', 20.0)
@@ -344,6 +344,9 @@ class DataRecorder(Node):
             if (self.get_clock().now() - self.start_time).nanoseconds * 1e-9 < 1.0:
                 return
             self.current_basename = "session_log"
+
+        if self.record_bag and self.bag_process is None:
+            self._start_bag_recording()
 
         if not self.record_csv:
             return

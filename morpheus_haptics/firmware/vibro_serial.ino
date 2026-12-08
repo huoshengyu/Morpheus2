@@ -94,10 +94,6 @@ bool parse_command(const char* text, char& mode, float& y, float& z)
 /*Turns a parsed command into motor output*/
 void apply_command(char mode, float y, float z)
 {
-  
-  if (fabs(y) >= MAX_RANGE_M) y = 0;
-  if (fabs(z) >= MAX_RANGE_M) z = 0;
-
   float distance = sqrt(y * y + z * z);
 
   if (mode == '0' || distance < NO_DIRECTION_M || distance >= MAX_RANGE_M) {

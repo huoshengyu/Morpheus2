@@ -119,6 +119,12 @@ std::shared_ptr<rclcpp::Node> SpawnerNode::initialize()
 
   // Initialize a move group interface so objects can be attached
   move_group_interface_ = std::make_shared<moveit::planning_interface::MoveGroupInterface>(shared_from_this(), arm_group_);
+
+  // Periodically update fake-attached collision object poses at 10 Hz
+  update_timer_ = this->create_wall_timer(
+    std::chrono::milliseconds(100),
+    std::bind(&SpawnerNode::update, this));
+
   return shared_from_this();
 }
 
@@ -153,8 +159,14 @@ moveit_msgs::msg::CollisionObject SpawnerNode::create(const std::string& mesh_pa
   collision_object.id = "collision_object_" + std::to_string(attached_collision_object_vector_.size()); // Unique id for each object, based on number of objects already in vector
   
   shapes::Mesh* mesh = shapes::createMeshFromResource(mesh_path, scale);
+  if (!mesh)
+  {
+    RCLCPP_ERROR(this->get_logger(), "Failed to load mesh resource: %s", mesh_path.c_str());
+    return collision_object;
+  }
   shapes::ShapeMsg shape_msg;
   shapes::constructMsgFromShape(mesh, shape_msg);
+  delete mesh;
   shape_msgs::msg::Mesh mesh_msg = boost::get<shape_msgs::msg::Mesh>(shape_msg);
   collision_object.meshes.push_back(mesh_msg);
 
@@ -195,6 +207,11 @@ void SpawnerNode::spawn(const moveit_msgs::msg::CollisionObject::SharedPtr colli
 
 void SpawnerNode::spawn(const int& index)
 {
+  if (index < 0 || static_cast<size_t>(index) >= attached_collision_object_vector_.size())
+  {
+    RCLCPP_WARN(this->get_logger(), "spawn: index %d out of range", index);
+    return;
+  }
   // Select collision object to spawn
   moveit_msgs::msg::CollisionObject collision_object = attached_collision_object_vector_[index].object;
 
@@ -216,6 +233,11 @@ void SpawnerNode::despawn(const moveit_msgs::msg::CollisionObject::SharedPtr col
 
 void SpawnerNode::despawn(const int& index)
 {
+  if (index < 0 || static_cast<size_t>(index) >= attached_collision_object_vector_.size())
+  {
+    RCLCPP_WARN(this->get_logger(), "despawn: index %d out of range", index);
+    return;
+  }
   // Select collision object to despawn
   moveit_msgs::msg::CollisionObject collision_object = attached_collision_object_vector_[index].object;
 
@@ -243,6 +265,11 @@ void SpawnerNode::attach(const moveit_msgs::msg::AttachedCollisionObject::Shared
 
 void SpawnerNode::attach(const int& index, const std::string& link_name)
 {
+  if (index < 0 || static_cast<size_t>(index) >= attached_collision_object_vector_.size())
+  {
+    RCLCPP_WARN(this->get_logger(), "attach: index %d out of range", index);
+    return;
+  }
   // Select attached collision object
   moveit_msgs::msg::AttachedCollisionObject attached_collision_object = attached_collision_object_vector_[index];
   
@@ -288,6 +315,11 @@ void SpawnerNode::attach_fake(const moveit_msgs::msg::AttachedCollisionObject::S
 
 void SpawnerNode::attach_fake(const int& index, const std::string& link_name)
 {
+  if (index < 0 || static_cast<size_t>(index) >= attached_collision_object_vector_.size())
+  {
+    RCLCPP_WARN(this->get_logger(), "attach_fake: index %d out of range", index);
+    return;
+  }
   // Select attached collision object
   moveit_msgs::msg::AttachedCollisionObject attached_collision_object = attached_collision_object_vector_[index];
   
@@ -314,6 +346,11 @@ void SpawnerNode::detach(const moveit_msgs::msg::AttachedCollisionObject::Shared
 
 void SpawnerNode::detach(const int& index)
 {
+  if (index < 0 || static_cast<size_t>(index) >= attached_collision_object_vector_.size())
+  {
+    RCLCPP_WARN(this->get_logger(), "detach: index %d out of range", index);
+    return;
+  }
   // Select attached collision object
   moveit_msgs::msg::AttachedCollisionObject attached_collision_object = attached_collision_object_vector_[index];
   
@@ -340,6 +377,11 @@ void SpawnerNode::detach_fake(const moveit_msgs::msg::AttachedCollisionObject::S
 
 void SpawnerNode::detach_fake(const int& index)
 {
+  if (index < 0 || static_cast<size_t>(index) >= attached_collision_object_vector_.size())
+  {
+    RCLCPP_WARN(this->get_logger(), "detach_fake: index %d out of range", index);
+    return;
+  }
   // Select attached collision object
   moveit_msgs::msg::AttachedCollisionObject attached_collision_object = attached_collision_object_vector_[index];
   
@@ -416,37 +458,46 @@ void SpawnerNode::get_params_from_preset(const std::string& preset_name,
                         Eigen::Vector3d& position,
                         Eigen::Quaterniond& quaternion)
 {
-  // Namespace containing collision object preset params
-  std::string prefix = "/collision_object_presets/";
-  // Get full path of preset
-  std::string preset_path = prefix + preset_name;
+  // Namespace containing collision object preset params (ROS 2 dot-separated)
+  const std::string preset_path = "collision_object_presets." + preset_name;
 
-  // Get name of the param which holds the mesh path
-  std::string mesh_id = preset_path + "/mesh_path";
   // Retrieve the mesh path from param
+  const std::string mesh_id = preset_path + ".mesh_path";
   RCLCPP_INFO(this->get_logger(), "Requesting mesh param: %s", mesh_id.c_str());
   mesh_path = this->get_parameter(mesh_id).as_string();
   RCLCPP_INFO(this->get_logger(), "Mesh path: %s", mesh_path.c_str());
   // Specify that the path is relative to the morpheus_description package
   mesh_path = "file://" + ament_index_cpp::get_package_share_directory("morpheus_description") + mesh_path;
 
-  // Get the name of the param which holds the scale
-  std::string scale_id = preset_path + "/scale";
-  //Retrieve the scale from param
+  // Retrieve the scale from param
+  const std::string scale_id = preset_path + ".scale";
   RCLCPP_INFO(this->get_logger(), "Requesting scale param: %s", scale_id.c_str());
-  std::vector<double> scale_param;
-  scale = Eigen::Vector3d(this->get_parameter(scale_id).as_double_array().data());
+  auto scale_vec = this->get_parameter(scale_id).as_double_array();
+  if (scale_vec.size() != 3)
+  {
+    throw std::runtime_error("Expected 3 elements for " + scale_id);
+  }
+  scale = Eigen::Vector3d(scale_vec.data());
   RCLCPP_INFO(this->get_logger(), "Scale: [%f, %f, %f]", scale[0], scale[1], scale[2]);
 
-  // Get the names of the params holding the object's coordinates
-  std::string position_id = preset_path + "/position";
-  std::string quaternion_id = preset_path + "/quaternion";
   // Retrieve the coordinates from param
+  const std::string position_id = preset_path + ".position";
+  const std::string quaternion_id = preset_path + ".quaternion";
   RCLCPP_INFO(this->get_logger(), "Requesting position param: %s", position_id.c_str());
-  position = Eigen::Vector3d(this->get_parameter(position_id).as_double_array().data());
+  auto pos_vec = this->get_parameter(position_id).as_double_array();
+  if (pos_vec.size() != 3)
+  {
+    throw std::runtime_error("Expected 3 elements for " + position_id);
+  }
+  position = Eigen::Vector3d(pos_vec.data());
   RCLCPP_INFO(this->get_logger(), "Position: [%f, %f, %f]", position[0], position[1], position[2]);
   RCLCPP_INFO(this->get_logger(), "Requesting quaternion param: %s", quaternion_id.c_str());
-  quaternion = Eigen::Map<const Eigen::Quaternion<double>, 0>(this->get_parameter(quaternion_id).as_double_array().data());
+  auto quat_vec = this->get_parameter(quaternion_id).as_double_array();
+  if (quat_vec.size() != 4)
+  {
+    throw std::runtime_error("Expected 4 elements for " + quaternion_id);
+  }
+  quaternion = Eigen::Map<const Eigen::Quaternion<double>, 0>(quat_vec.data());
   RCLCPP_INFO(this->get_logger(), "Quaternion: [%f, %f, %f, %f]", quaternion.coeffs()[0], quaternion.coeffs()[1], quaternion.coeffs()[2], quaternion.coeffs()[3]);
 }
 
@@ -537,16 +588,20 @@ bool SpawnerNode::spawner_preset_service_callback(std::shared_ptr<morpheus_msgs:
 bool SpawnerNode::attacher_msg_service_callback(std::shared_ptr<morpheus_msgs::srv::AttacherMsgService::Request> req,
                               std::shared_ptr<morpheus_msgs::srv::AttacherMsgService::Response> res)
 {
-  // Just publish the message
   SpawnerNode::publish(std::make_shared<moveit_msgs::msg::AttachedCollisionObject>(req->data));
-  SpawnerNode::publish(std::make_shared<moveit_msgs::msg::AttachedCollisionObject>(res->data));
-  return static_cast<bool>(res);
+  res->data = req->data;
+  return true;
 }
 
 // Define the service call function
 bool SpawnerNode::attacher_index_service_callback(std::shared_ptr<morpheus_msgs::srv::AttacherIndexService::Request> req,
                               std::shared_ptr<morpheus_msgs::srv::AttacherIndexService::Response> res)
 {
+  if (req->index < 0 || static_cast<size_t>(req->index) >= attached_collision_object_vector_.size())
+  {
+    RCLCPP_WARN(this->get_logger(), "attacher_index: index %d out of range", req->index);
+    return false;
+  }
   // If req->operation == collision_object.ADD, then attach
   if (req->operation == 0)
   {
@@ -557,5 +612,6 @@ bool SpawnerNode::attacher_index_service_callback(std::shared_ptr<morpheus_msgs:
   {
     SpawnerNode::detach_fake(req->index);
   }
-  return static_cast<bool>(res);
+  res->data = attached_collision_object_vector_[req->index];
+  return true;
 }

@@ -25,6 +25,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   <xacro:include filename="$(find ur_simulation_gz)/urdf/ur_gz.ros2_control.xacro" />
 
   <!-- Arguments -->
+  <xacro:arg name="ur_type" default="ur5e"/>
+  <xacro:arg name="ee_type" default=""/>
   <xacro:arg name="tf_prefix" default=""/>
   <xacro:arg name="joint_limit_params" default="$(find ur_description)/config/$(arg ur_type)/joint_limits.yaml"/>
   <xacro:arg name="kinematics_params" default="$(find ur_description)/config/$(arg ur_type)/default_kinematics.yaml"/>
@@ -38,7 +40,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   <xacro:arg name="simulation_controllers" default=""/>
   <xacro:arg name="ros_namespace" default=""/>
 
-  <xacro:arg name="description_file" default="$(find morpheus_description)/urdf/scenes/a_bot_scene.xacro"/>
+  <xacro:arg name="description_file" default="$(find morpheus_description)/urdf/scenes/ur_endeffector.urdf.xacro"/>
 
   <!-- Create the scene containing the UR robot -->
   <xacro:include filename="$(arg description_file)"/>

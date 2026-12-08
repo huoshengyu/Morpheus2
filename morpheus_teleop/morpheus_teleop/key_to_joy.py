@@ -79,13 +79,13 @@ class KeyToJoy(Node):
 
         # Keep a record of what keys should be when not pressed
         if controller == "xbox360":
-            self._default_axes = np.array([0.0,0.0,0.0,0.0,1.0,1.0,0.0,0.0]) # Triggers should be 1 when unpressed
+            self._default_axes = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0]  # Triggers should be 1 when unpressed
         else:
-            self._default_axes = np.array([0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]) # Triggers should be 0 when unpressed
-        self._default_buttons = np.array([0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]) # Need 21 buttons to accomodate arbitrary controllers
-        # Initialize joystick values
-        self.joy.axes = np.copy(self._default_axes)
-        self.joy.buttons = np.copy(self._default_buttons)
+            self._default_axes = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]  # Triggers should be 0 when unpressed
+        self._default_buttons = [0] * 21  # Need 21 buttons to accommodate arbitrary controllers
+        # Initialize joystick values as native Python lists for ROS 2 Jazzy rosidl type checks
+        self.joy.axes = list(self._default_axes)
+        self.joy.buttons = list(self._default_buttons)
 
         # Create keyboard listener object
         self.listener = keyboard.Listener(
@@ -105,11 +105,13 @@ class KeyToJoy(Node):
         if isinstance(key, keyboard.KeyCode) and key.char in self.keybinds.keys():
             k = key.char
             if self.keybinds[k][0] == 0:
-                self.joy.buttons[self.keybinds[k][1]] = self.keybinds[k][2]
+                self.joy.buttons[self.keybinds[k][1]] = int(self.keybinds[k][2])
             elif self.keybinds[k][0] == 1:
-                self.joy.axes[self.keybinds[k][1]] = self.keybinds[k][2]
+                self.joy.axes[self.keybinds[k][1]] = float(self.keybinds[k][2])
         elif isinstance(key, keyboard.Key) and key == keyboard.Key.esc: # If key==esc, exit
-            sys.exit()
+            self.listener.stop()
+            if rclpy.ok():
+                rclpy.shutdown()
     
     def on_release(self, key):
         # If key in binds, reset to default value (only takes one key at a time)
@@ -117,9 +119,9 @@ class KeyToJoy(Node):
         if isinstance(key, keyboard.KeyCode) and key.char in self.keybinds.keys():
             k = key.char
             if self.keybinds[k][0] == 0:
-                self.joy.buttons[self.keybinds[k][1]] = self._default_buttons[self.keybinds[k][1]]
+                self.joy.buttons[self.keybinds[k][1]] = int(self._default_buttons[self.keybinds[k][1]])
             elif self.keybinds[k][0] == 1:
-                self.joy.axes[self.keybinds[k][1]] = self._default_axes[self.keybinds[k][1]]
+                self.joy.axes[self.keybinds[k][1]] = float(self._default_axes[self.keybinds[k][1]])
     
     def publish(self):
         self.joy_pub.publish(self.joy)

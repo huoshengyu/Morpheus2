@@ -29,6 +29,15 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
   <depend>rclpy</depend>
   <depend>ur_robot_driver</depend>
+  <exec_depend>morpheus_driver</exec_depend>
+  <exec_depend>morpheus_teleop</exec_depend>
+  <exec_depend>morpheus_moveit</exec_depend>
+  <exec_depend>morpheus_collision</exec_depend>
+  <exec_depend>morpheus_spawner</exec_depend>
+  <exec_depend>morpheus_haptics</exec_depend>
+  <exec_depend>morpheus_data</exec_depend>
+  <exec_depend>factr_teleop</exec_depend>
+  <exec_depend>joint_state_publisher_gui</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

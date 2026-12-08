@@ -106,7 +106,26 @@ def launch_setup(context):
                 }.items(),
             )
         )
-    elif controller in ['gamepad', 'ps4', 'xbox360']:
+    elif controller in ['xbox', 'xbox360']:
+        control_nodes.append(
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    PathJoinSubstitution([
+                        FindPackageShare('morpheus_teleop'),
+                        'launch',
+                        'xbox360_twist.launch.py',
+                    ])
+                ),
+                launch_arguments={
+                    'namespace': robot_name,
+                    'frame_id': frame_id,
+                    'arm_group': 'interbotix_arm',
+                    'end_effector': end_effector,
+                    'use_sim_time': use_sim_time,
+                }.items(),
+            )
+        )
+    elif controller in ['gamepad', 'ps4']:
         control_nodes.append(
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
@@ -205,15 +224,19 @@ def launch_setup(context):
 
     # 4. Spawner (Experiment objects)
     if spawner:
-        spawner_node = IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                PathJoinSubstitution([
-                    FindPackageShare('morpheus_spawner'),
-                    'launch',
-                    'spawner.launch.py',
-                ])
-            )
-        )
+        spawner_node = GroupAction([
+            PushRosNamespace(robot_name),
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    PathJoinSubstitution([
+                        FindPackageShare('morpheus_spawner'),
+                        'launch',
+                        'spawner.launch.py',
+                    ])
+                ),
+                launch_arguments={'arm_group': 'interbotix_arm'}.items(),
+            ),
+        ])
         control_nodes.append(spawner_node)
 
     # 5. Haptic Feedback (if requested)
@@ -238,6 +261,10 @@ def launch_setup(context):
 
     # 6. Data Recording (if requested)
     if data:
+        recorded_topics_str = (
+            f"['/{robot_name}/joint_states', '/{robot_name}/joy', "
+            f"'/{robot_name}/collision/torques', '/{robot_name}/ee_pose']"
+        )
         data_node = IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 PathJoinSubstitution([
@@ -245,7 +272,8 @@ def launch_setup(context):
                     'launch',
                     'data.launch.py',
                 ])
-            )
+            ),
+            launch_arguments={'recorded_topics': recorded_topics_str}.items(),
         )
         control_nodes.append(data_node)
 

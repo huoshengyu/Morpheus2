@@ -65,7 +65,7 @@ def generate_launch_description():
         DeclareLaunchArgument('controller_type', default_value='gamepad'),
         DeclareLaunchArgument('frame_id', default_value='base_link'),
         DeclareLaunchArgument('end_effector', default_value='tool0'),
-        DeclareLaunchArgument('joy_topic', default_value='/joy'),
+        DeclareLaunchArgument('joy_topic', default_value='joy'),
         DeclareLaunchArgument('twist_topic', default_value='target_twist'),
         DeclareLaunchArgument('wrench_topic', default_value='target_wrench'),
         DeclareLaunchArgument('pose_topic', default_value='target_frame'),

@@ -62,19 +62,14 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
 # ------------------------------------------------------------------------------
 # Libraries and Headers
 # ------------------------------------------------------------------------------
-add_library(${PROJECT_NAME}
-  SHARED
-  include/morpheus_collision/collision_detector_allocator_distance_field.hpp
-  include/morpheus_collision/collision_detector_allocator_hybrid.hpp
-  src/collision.cpp
-)
+add_library(${PROJECT_NAME} INTERFACE)
 
 target_include_directories(${PROJECT_NAME}
-  PUBLIC
+  INTERFACE
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
     "$<INSTALL_INTERFACE:include/${PROJECT_NAME}>")
 
-ament_target_dependencies(${PROJECT_NAME} PUBLIC 
+ament_target_dependencies(${PROJECT_NAME} INTERFACE
   rclcpp
   std_msgs
   geometry_msgs
@@ -95,9 +90,6 @@ install(DIRECTORY include/
 install(
   TARGETS ${PROJECT_NAME}
   EXPORT export_${PROJECT_NAME}
-  LIBRARY DESTINATION lib
-  ARCHIVE DESTINATION lib
-  RUNTIME DESTINATION bin
   INCLUDES DESTINATION include
 )
 

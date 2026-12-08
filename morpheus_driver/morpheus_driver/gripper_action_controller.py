@@ -99,9 +99,11 @@ class GripperActionController(Node):
         # Calculate target displacement as a proportion of the position range
         displacement_factor = np.clip(self.target_position - self.current_position, -1.0, 1.0)
         
-        # Calculate dynamic effort based on state
-        effort = self._calculate_effort(displacement_factor, effort_factor)
-        velocity = self._calculate_velocity(displacement_factor, velocity_factor)
+        # Honor explicit velocity/effort arguments or compute defaults
+        if effort is None:
+            effort = self._calculate_effort(displacement_factor, effort_factor)
+        if velocity is None:
+            velocity = self._calculate_velocity(displacement_factor, velocity_factor)
         
         # Print commands
         self.get_logger().debug(
@@ -213,12 +215,12 @@ class GripperActionController(Node):
         Uses a piecewise linear ramp inspired by flight joysticks:
          Van Baelen et al. (2021). Flying by Feeling: Communicating Flight Envelope Protection through Haptic Feedback. International Journal of Human-Computer Interaction, 37(7), 655-665. https://doi.org/10.1080/10447318.2021.1890489
         """
-        max_velocity = self.get_parameter('max_velocity').value
-        ramp = self._calculate_ramp(displacement_factor)
-        velocity = -np.sign(displacement_factor) * max_velocity * ramp * velocity_factor
-        # TODO: Tune dynamic velocity scaling on real gripper hardware before removing static fallback.
+        # TODO: Tune dynamic velocity scaling on real gripper hardware before enabling ramp:
+        # max_velocity = self.get_parameter('max_velocity').value
+        # ramp = self._calculate_ramp(displacement_factor)
+        # velocity = -np.sign(displacement_factor) * max_velocity * ramp * velocity_factor
+        # return float(np.abs(np.clip(velocity, -max_velocity, max_velocity)))
         return 0.15
-        return np.abs(np.clip(velocity, -max_velocity, max_velocity))
 
     def _calculate_effort(self, displacement_factor, effort_factor):
         """
@@ -226,13 +228,14 @@ class GripperActionController(Node):
         - Lower effort when opening (safety)
         - Higher effort when closing (gripping)
         """
-        max_effort = self.get_parameter('max_effort').value
-        ramp = self._calculate_ramp(displacement_factor)
-        if displacement_factor < 0: ramp = ramp * 0.5  # Reduce effort when opening for safety
-        effort = -np.sign(displacement_factor) * max_effort * ramp * effort_factor
-        # TODO: Tune dynamic effort scaling on real gripper hardware before removing static fallback.
-        return 10
-        return np.abs(np.clip(effort, -max_effort, max_effort))
+        # TODO: Tune dynamic effort scaling on real gripper hardware before enabling ramp:
+        # max_effort = self.get_parameter('max_effort').value
+        # ramp = self._calculate_ramp(displacement_factor)
+        # if displacement_factor < 0:
+        #     ramp = ramp * 0.5  # Reduce effort when opening for safety
+        # effort = -np.sign(displacement_factor) * max_effort * ramp * effort_factor
+        # return float(np.abs(np.clip(effort, -max_effort, max_effort)))
+        return 10.0
     
     def _calculate_ramp(self, displacement_factor):
         """

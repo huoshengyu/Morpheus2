@@ -50,6 +50,7 @@ def generate_launch_description():
             name='morpheus_spawner',
             output='screen',
             parameters=[
+                get_package_share_directory('morpheus_spawner') + '/config/collision_objects.yaml',
                 {
                     'arm_group': LaunchConfiguration('arm_group')
                 }

@@ -61,8 +61,9 @@ class TeleopTwist(TeleopBase):
     def __init__(self, node_name="teleop_node"):
         super().__init__(node_name)
 
-        # Set controller type
+        # Set controller type and planning group
         self.controller_type = self.declare_parameter("controller_type", "gamepad").value
+        self.arm_group = self.declare_parameter("arm_group", "arm").value
         self.get_logger().info(f"Started teleop_twist node with controller type: {self.controller_type}")
         
         # Initialize frame swap variables
@@ -254,11 +255,13 @@ class TeleopTwist(TeleopBase):
         self.gripper_command = gripper_command
 
     def publish(self) -> None:
-        # If menu button is pressed, move to home
+        # If menu/share button is pressed, move to named target
+        home_target = "Home" if self.arm_group == "interbotix_arm" else "home"
+        sleep_target = "Sleep" if self.arm_group == "interbotix_arm" else "up"
         if self.input_dict["HOME_POSE"] == 1:
-            self.move_to_named_target("home")
+            self.move_to_named_target(home_target)
         elif self.input_dict["SLEEP_POSE"] == 1:
-            self.move_to_named_target("up")
+            self.move_to_named_target(sleep_target)
 
         self.twist_pub.publish(self.twist_stamped)
         self.wrench_pub.publish(self.wrench_stamped)

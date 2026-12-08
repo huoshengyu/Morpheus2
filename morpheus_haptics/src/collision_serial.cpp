@@ -238,6 +238,31 @@ private:
         return ss.str();
     }
 
+    bool writeSerialBytes(const std::string& payload)
+    {
+        size_t total_written = 0;
+        const int max_attempts = 5;
+        int attempts = 0;
+        while (total_written < payload.size() && attempts < max_attempts)
+        {
+            ssize_t n = write(serial_port_, payload.data() + total_written, payload.size() - total_written);
+            if (n > 0)
+            {
+                total_written += static_cast<size_t>(n);
+            }
+            else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
+            {
+                attempts++;
+                usleep(500);
+            }
+            else
+            {
+                return false;
+            }
+        }
+        return total_written == payload.size();
+    }
+
     void sendStopCommand()
     {
         if (!is_active_)
@@ -258,8 +283,7 @@ private:
 
         if (!mock_mode_ && serial_port_ >= 0)
         {
-            ssize_t bytes_written = write(serial_port_, stop_msg.c_str(), stop_msg.length());
-            if (bytes_written != static_cast<ssize_t>(stop_msg.length()))
+            if (!writeSerialBytes(stop_msg))
             {
                 RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
                                      "Failed to write stop command to serial port");
@@ -314,7 +338,8 @@ private:
     void jointStateCallback(const sensor_msgs::msg::JointState::SharedPtr msg)
     {
         std::lock_guard<std::mutex> lock(joint_state_mutex_);
-        for (size_t i = 0; i < msg->name.size(); ++i)
+        const size_t count = std::min(msg->name.size(), msg->position.size());
+        for (size_t i = 0; i < count; ++i)
         {
             current_joint_state_[msg->name[i]] = msg->position[i];
         }
@@ -398,12 +423,10 @@ private:
             std::string full_msg = makeSerialMessage(send_char, distancex, distancey, distancez);
             if (!mock_mode_ && serial_port_ >= 0)
             {
-                ssize_t bytes_written = write(serial_port_, full_msg.c_str(), full_msg.length());
-                if (bytes_written != static_cast<ssize_t>(full_msg.length()))
+                if (!writeSerialBytes(full_msg))
                 {
                     RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
-                                         "Serial write mismatch! Expected %zu, wrote %zd",
-                                         full_msg.length(), bytes_written);
+                                         "Serial write incomplete or failed (%s)", strerror(errno));
                 }
             }
             else

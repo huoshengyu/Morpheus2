@@ -29,9 +29,10 @@ from gello.robots.robotiq_gripper import RobotiqGripper
 class RobotiqSocketController(Node, RobotiqGripper):
     """Controls a Robotiq gripper using gello's Robotiq Gripper interface"""
     
-    def __init__(self):
+    def __init__(self, node_name: str = 'robotiq_socket_controller'):
         """Constructor."""
-        super().__init__()
+        Node.__init__(self, node_name)
+        RobotiqGripper.__init__(self)
         
         # Declare parameters
         self._declare_parameters()
@@ -41,6 +42,10 @@ class RobotiqSocketController(Node, RobotiqGripper):
     
     def _declare_parameters(self) -> None:
         """Helper to allow child classes to easily change parameter defaults."""
+        # Parameters for socket connection
+        self.declare_parameter('robot_ip', '192.168.1.102')
+        self.declare_parameter('robot_port', 63352)
+
         # Parameters for gripper limits
         self.declare_parameter('open_position', 0.0)            # Defined by gripper hardware interface
         self.declare_parameter('closed_position', 1.0)          # Defined by gripper hardware interface
@@ -72,7 +77,10 @@ def main(args=None):
         # Connect to the controller
         rclpy.init(args=args)
         gripper = RobotiqSocketController()
-        gripper.connect(hostname="192.168.1.102", port=63352)
+        gripper.connect(
+            hostname=gripper.get_parameter('robot_ip').value,
+            port=int(gripper.get_parameter('robot_port').value),
+        )
         gripper.activate()
         print(gripper.get_current_position())
         gripper.move_and_wait_for_pos(20, 255, 1)

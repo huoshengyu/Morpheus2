@@ -29,7 +29,7 @@ import tf2_ros
 # ROS Messages
 from geometry_msgs.msg import TwistStamped, WrenchStamped, PoseStamped
 # Local Imports
-from utils import twist_to_wrench, apply_twist, transform_to_pose
+from morpheus_teleop.utils import twist_to_wrench, apply_twist, transform_to_pose
 
 class TwistToPose(Node):
     def __init__(self, node_name='twist_to_pose_node'):
@@ -96,6 +96,8 @@ class TwistToPose(Node):
                 target_frame = self.frame_id, 
                 source_frame = self.end_effector, 
                 time=Time.from_msg(msg.header.stamp))
+            if tf_stamped is None:
+                return
             self.update_pose(msg, tf_stamped)
             self.update_wrench(msg)
             self.publish()

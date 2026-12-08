@@ -36,6 +36,8 @@ int uaz[]    = {1, 2, 4, 5};  // upper arm vibration motors
 int stepIndexZ = 0;
 int revstepIndexZ = 3;
 char lastMode = '0';  // '0' means no mode active yet
+char activeAxis = 'N';
+float lastZFeedbackX = 0.0f;
 
 unsigned long activationTimesZ[8] = {0};
 bool deactivatedZ[8] = {true, true, true, true, true, true, true, true};
@@ -67,6 +69,10 @@ void setup() {
   Serial.begin(115200);
 
   // Address line setup for multiplexers
+  pinMode(42, OUTPUT);
+  pinMode(43, OUTPUT);
+  pinMode(44, OUTPUT);
+  pinMode(45, OUTPUT);
   digitalWrite(42, HIGH);
   digitalWrite(43, HIGH);
   digitalWrite(44, HIGH);
@@ -146,6 +152,7 @@ void processSerialLine(const char* line) {
   if (line[0] == '0') {
     stopAllMotors();
     lastMode = '0';
+    activeAxis = 'N';
     motorsActive = false;
     return;
   }
@@ -188,10 +195,16 @@ void loop() {
     }
   }
 
+  // Continue Z-wave stepping between serial packets
+  if (motorsActive && activeAxis == 'Z' && lastMode >= '1' && lastMode <= '4') {
+    handleZfeedback(lastMode, lastZFeedbackX);
+  }
+
   // Safety watchdog: stop motors if no packet received within TIMEOUT_MS
   if (motorsActive && (millis() - lastCommandMs > TIMEOUT_MS)) {
     stopAllMotors();
     lastMode = '0';
+    activeAxis = 'N';
     motorsActive = false;
   }
 }
@@ -219,6 +232,7 @@ void handleFeedback(char mode, float x, float y, float z) {
     if (z_in_range && absZ < minDist) { minDist = absZ; axis = 'Y'; }
 
     int ch;
+    activeAxis = axis;
     if (axis == 'X') {
       ch = selectMotor(mode, 'X', y > 0);
       singleActuator(ch, muxAddress);
@@ -232,9 +246,11 @@ void handleFeedback(char mode, float x, float y, float z) {
       HMD[ch].RTP(127);
       deactivateOtherMotors(ch, muxAddress);
     } else if (axis == 'Z') {
+      lastZFeedbackX = x;
       handleZfeedback(mode, x);
     }
   } else {
+    activeAxis = 'N';
     stopAllMotors();
   }
 }
@@ -305,17 +321,17 @@ void handleZfeedback(char mode, float x) {
 
 int selectMotor(char mode, char axis, bool positive) {
   if (mode == '1') {
-    if (axis == 'Y') return positive ? 2 : 4;
-    if (axis == 'Z') return positive ? 3 : 6;
+    if (axis == 'X') return positive ? 2 : 4;
+    if (axis == 'Y') return positive ? 3 : 6;
   } else if (mode == '2') {
-    if (axis == 'Y') return positive ? 0 : 5;
-    if (axis == 'Z') return positive ? 1 : 7;
+    if (axis == 'X') return positive ? 0 : 5;
+    if (axis == 'Y') return positive ? 1 : 7;
   } else if (mode == '3') {
-    if (axis == 'Y') return positive ? 0 : 6;
-    if (axis == 'Z') return positive ? 3 : 7;
+    if (axis == 'X') return positive ? 0 : 6;
+    if (axis == 'Y') return positive ? 3 : 7;
   } else if (mode == '4') {
-    if (axis == 'Y') return positive ? 1 : 4;
-    if (axis == 'Z') return positive ? 2 : 5;
+    if (axis == 'X') return positive ? 1 : 4;
+    if (axis == 'Y') return positive ? 2 : 5;
   }
   return 0;
 }

@@ -153,7 +153,7 @@ def launch_setup(context, *args, **kwargs):
         executable='ros2_control_node',
         namespace=robot_name_launch_arg,
         parameters=[
-            {'hardware_type': hardware_type_launch_arg},
+            {'hardware_type': hardware_type_launch_arg, 'use_sim_time': use_sim_time_param},
             ros2_control_controllers_config_parameter_file,
         ],
         output={'both': 'screen'},
@@ -280,6 +280,7 @@ def launch_setup(context, *args, **kwargs):
                 'ee_frame': [robot_name_launch_arg, '/ee_gripper_link'],
                 'publish_rate_hz': 50.0,
                 'pose_topic': 'ee_pose',
+                'use_sim_time': use_sim_time_param,
             }
         ],
     )

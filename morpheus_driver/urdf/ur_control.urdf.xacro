@@ -124,7 +124,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     />
     
     <!-- Create the environment around the robot -->
-    <xacro:if value="${arg environment_file}">
+    <xacro:if value="${'$(arg environment_file)' != ''}">
         <xacro:include filename="$(arg environment_file)"/>
     </xacro:if>
 

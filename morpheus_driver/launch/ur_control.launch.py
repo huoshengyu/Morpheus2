@@ -53,6 +53,8 @@ def launch_setup(context):
     description_launchfile = LaunchConfiguration("description_launchfile")
     description_file = LaunchConfiguration("description_file")
     use_mock_hardware = LaunchConfiguration("use_mock_hardware")
+    use_sim_time = LaunchConfiguration("use_sim_time")
+    use_sim_time_bool = use_sim_time.perform(context).lower() == "true"
     controller_spawner_timeout = LaunchConfiguration("controller_spawner_timeout")
     initial_joint_controller = LaunchConfiguration("initial_joint_controller")
     activate_joint_controller = LaunchConfiguration("activate_joint_controller")
@@ -75,6 +77,7 @@ def launch_setup(context):
     control_params = [
         update_rate_config_file,
         {
+            "use_sim_time": use_sim_time_bool,
             "hardware_synchronization.expect_blocking_read_write": LaunchConfiguration(
                 "blocking_read"
             ),
@@ -280,7 +283,9 @@ def launch_setup(context):
             parameters=[
                 {
                     "gripper_command_topic": "gripper_command",
-                    "joint_states_topic": "joint_states",
+                    "joint_state_topic": "joint_states",
+                    "gripper_joint": "robotiq_85_left_knuckle_joint",
+                    "use_sim_time": use_sim_time_bool,
                 },
             ],
         )
@@ -295,7 +300,9 @@ def launch_setup(context):
             parameters=[
                 {
                     "gripper_command_topic": "gripper_command",
-                    "joint_states_topic": "joint_states",
+                    "joint_state_topic": "joint_states",
+                    "gripper_joint": "finger_width",
+                    "use_sim_time": use_sim_time_bool,
                 },
             ],
         )
@@ -330,6 +337,7 @@ def launch_setup(context):
                 "ee_frame": "tool0",
                 "publish_rate_hz": 50.0,
                 "pose_topic": "ee_pose",
+                "use_sim_time": use_sim_time_bool,
             }
         ],
     )
@@ -470,6 +478,13 @@ def generate_launch_description():
             "use_mock_hardware",
             default_value="false",
             description="Start robot with mock hardware mirroring command to its states.",
+        )
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument(
+            "use_sim_time",
+            default_value="false",
+            description="Use simulation clock if true.",
         )
     )
     declared_arguments.append(

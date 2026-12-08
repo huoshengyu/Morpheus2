@@ -49,8 +49,16 @@ class Analysis:
             self.rows = list(reader)
 
         if 'timestamp' in self.headers and self.rows:
-            t_raw = np.array([float(r['timestamp']) for r in self.rows if r.get('timestamp')], dtype=np.float64)
-            self.timestamps = t_raw - t_raw[0] if len(t_raw) > 0 else t_raw
+            t_raw = np.array(
+                [float(r['timestamp']) if r.get('timestamp') else np.nan for r in self.rows],
+                dtype=np.float64,
+            )
+            valid = ~np.isnan(t_raw)
+            if np.any(valid):
+                t0 = t_raw[valid][0]
+                self.timestamps = t_raw - t0
+            else:
+                self.timestamps = np.arange(len(self.rows), dtype=np.float64)
         else:
             self.timestamps = np.arange(len(self.rows), dtype=np.float64)
 

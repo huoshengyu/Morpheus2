@@ -274,6 +274,9 @@ def launch_setup(context):
         output='screen',
     )
 
+    use_sim_time_bool = use_sim_time.perform(context).lower() == 'true'
+    publish_semantic_bool = publish_robot_description_semantic.perform(context).lower() == 'true'
+
     # MoveGroup Parameters
     move_group_params = [
         {
@@ -281,8 +284,8 @@ def launch_setup(context):
                 'robot_description': 'robot_description',
                 'joint_state_topic': f'/{robot_name}/joint_states',
             },
-            'use_sim_time': use_sim_time,
-            'publish_robot_description_semantic': publish_robot_description_semantic,
+            'use_sim_time': use_sim_time_bool,
+            'publish_robot_description_semantic': publish_semantic_bool,
         },
         robot_description_semantic,
         kinematics_config,
@@ -311,7 +314,7 @@ def launch_setup(context):
         robot_description_semantic,
         ompl_planning_pipeline_config,
         kinematics_config,
-        {'use_sim_time': use_sim_time},
+        {'use_sim_time': use_sim_time_bool},
     ]
     if robot_description:
         rviz_params.append(robot_description)

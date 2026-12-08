@@ -294,7 +294,15 @@ private:
 
         // Move and update feedback response
         error_code = move_group_interface_->plan(plan_);
-        error_code = move_group_interface_->execute(plan_, trajectory_controllers);
+        if (error_code.val == moveit_msgs::msg::MoveItErrorCodes::SUCCESS)
+        {
+            error_code = move_group_interface_->execute(plan_, trajectory_controllers);
+        }
+        else
+        {
+            RCLCPP_WARN(this->get_logger(), "Planning to '%s' failed (error_code=%d); skipping execution",
+                        goal->target_name.c_str(), error_code.val);
+        }
 
         // Swap back from trajectory controller
         from_trajectory_controller();

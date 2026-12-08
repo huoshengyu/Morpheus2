@@ -34,10 +34,18 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   <depend>ur_robot_driver</depend>
   <depend>robotiq_driver</depend>
   <depend>onrobot_driver</depend>
-<!--
-  <depend>cartesian_controller</depend>
-  <depend>cartesian_controller_simulation</depend>
--->
+  <exec_depend>morpheus_description</exec_depend>
+  <exec_depend>interbotix_xsarm_control</exec_depend>
+  <exec_depend>interbotix_xsarm_descriptions</exec_depend>
+  <exec_depend>interbotix_xs_modules</exec_depend>
+  <exec_depend>interbotix_xs_sdk</exec_depend>
+  <exec_depend>controller_manager</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>cartesian_motion_controller</exec_depend>
+  <exec_depend>cartesian_compliance_controller</exec_depend>
+  <exec_depend>cartesian_force_controller</exec_depend>
+  <exec_depend>cartesian_controller_handles</exec_depend>
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
