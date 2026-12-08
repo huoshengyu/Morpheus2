@@ -1,11 +1,18 @@
 services:
   morpheus2:
+    # Privileged mode allows USB/serial device access once attached into WSL2 via usbipd-win.
+    privileged: true
     environment:
       DISPLAY: ${DISPLAY:-:0}
-      WAYLAND_DISPLAY: ${WAYLAND_DISPLAY:-wayland-0}
+      WAYLAND_DISPLAY: wayland-0
       XDG_RUNTIME_DIR: /mnt/wslg/runtime-dir
       XAUTHORITY: /mnt/wslg/.Xauthority
       PULSE_SERVER: ${PULSE_SERVER:-unix:/mnt/wslg/PulseServer}
     volumes:
       - /run/desktop/mnt/host/wslg/.X11-unix:/tmp/.X11-unix
       - /run/desktop/mnt/host/wslg:/mnt/wslg
+      # Avoid mounting host /dev:/dev on WSL2 (breaks /dev/dxg); mount USB bus instead.
+      - /dev/bus/usb:/dev/bus/usb
+    # After `usbipd attach --wsl --busid <id>`, uncomment specific device nodes if needed:
+    # devices:
+    #   - /dev/ttyUSB0:/dev/ttyUSB0

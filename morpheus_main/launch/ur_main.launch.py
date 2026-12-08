@@ -45,6 +45,7 @@ def launch_setup(context):
     # Control arguments
     controller = LaunchConfiguration("controller").perform(context)
     frame_id = LaunchConfiguration("frame_id").perform(context)
+    factr_config = LaunchConfiguration("factr_config").perform(context)
     use_mock_leader_arg = LaunchConfiguration("use_mock_leader").perform(context).strip().lower()
     sim_leader_gui = LaunchConfiguration("sim_leader_gui").perform(context).lower() == "true"
 
@@ -149,6 +150,7 @@ def launch_setup(context):
             output="screen",
             parameters=[
                 {"use_mock_hardware": mock_leader},
+                {"config_file": factr_config},
                 {"use_sim_time": use_sim_time.perform(context).lower() == "true"},
             ],
         )
@@ -325,6 +327,11 @@ def generate_launch_description():
             default_value="",
             choices=["", "true", "false"],
             description="Use mock hardware for the FACTR leader arm ('true', 'false', or '' to match use_mock_hardware).",
+        ),
+        DeclareLaunchArgument(
+            "factr_config",
+            default_value="ur5e.yaml",
+            description="FACTR YAML configuration file under factr_teleop/configs.",
         ),
         DeclareLaunchArgument(
             "sim_leader_gui",

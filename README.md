@@ -71,10 +71,10 @@ git submodule update --init --recursive
 Use the base `compose.yml` combined with the host-specific override (`compose.ubuntu.yml` on native Ubuntu Linux, or `compose.wsl.yml` on WSL2):
 
 ```bash
-# Native Ubuntu Linux (uses host networking and local X11/Wayland sockets)
+# Native Ubuntu Linux (host networking, X11/Wayland sockets, and /dev + usb-serial passthrough)
 docker compose -f compose.yml -f compose.ubuntu.yml up -d --build
 
-# Windows WSL2 (uses WSLg X11/Wayland/PulseAudio mounts)
+# Windows WSL2 (WSLg mounts + USB bus passthrough; use `usbipd attach --wsl` for serial hardware)
 docker compose -f compose.yml -f compose.wsl.yml up -d --build
 ```
 
@@ -147,6 +147,7 @@ Key arguments and defaults:
 - `controller` (`""` | `gamepad` | `ps4` | `xbox` | `keyboard` | `leader_follower` | `factr`, default: `gamepad`)
 - `frame_id` (default: `base_link`)
 - `use_mock_leader` (`""` | `false` | `true`, default: `""` — matches `use_mock_hardware` unless explicitly overridden)
+- `factr_config` (default: `ur5e.yaml` — YAML file in `factr_teleop/configs/`)
 - `sim_leader_gui` (`false` | `true`, default: `false`)
 - `collision` (`false` | `true`, default: `false`)
 - `collision_haptics` (`false` | `true`, default: `false`)
@@ -178,6 +179,7 @@ Key arguments and defaults:
 - `frame_id` (defaults to `<robot_name>/base_link`)
 - `end_effector`
 - `use_mock_leader` (`""` | `false` | `true`, default: `""` — matches `use_mock_hardware` unless explicitly overridden)
+- `factr_config` (default: `ur5e.yaml` — YAML file in `factr_teleop/configs/`)
 - `sim_leader_gui` (`false` | `true`, default: `false`)
 - `collision` (`false` | `true`, default: `false`)
 - `collision_haptics` (`false` | `true`, default: `false`)
@@ -330,6 +332,53 @@ On the **host** Linux machine, create a persistent udev symlink so the Arduino s
    sudo udevadm control --reload-rules
    sudo udevadm trigger
    ls -l /dev/arduino
+   ```
+
+---
+
+## FACTR Dynamixel USB Latency Setup (`latency_timer=1`)
+
+FACTR's 500 Hz Dynamixel control loop requires the FTDI USB-serial adapter's `latency_timer` to be `1` ms (the Linux default is `16` ms). On the **host** Linux machine, create `/etc/udev/rules.d/99-dynamixel.rules`:
+
+```udev
+ACTION=="add", SUBSYSTEM=="usb-serial", DRIVER=="ftdi_sio", ATTR{latency_timer}="1"
+```
+
+Reload udev rules, replug the FTDI adapter, and verify:
+
+```bash
+sudo udevadm control --reload-rules
+sudo udevadm trigger
+cat /sys/bus/usb-serial/devices/ttyUSB0/latency_timer
+```
+
+### Physical UR5e FACTR Calibration & Bringup Runbook
+
+1. **Inspect servos, USB latency, signs, and offsets (no follower robot moved):**
+
+   ```bash
+   # Probe /dev/serial/by-id, latency_timer, baud/return-delay, and offsets
+   ros2 run factr_teleop factr_calibrate --config ur5e.yaml --scan-baud
+
+   # Optional: write 4 Mbps baud rate & Return Delay = 0 on detected servos
+   ros2 run factr_teleop factr_calibrate --config ur5e.yaml --scan-baud --configure-servos
+
+   # Verify positive joint directions and test isolated leader gravity compensation
+   ros2 run factr_teleop factr_calibrate --config ur5e.yaml --sign-check --grav-comp-test
+   ```
+
+2. **Test physical FACTR leader against mock UR5e + Robotiq + collision:**
+
+   ```bash
+   ros2 launch morpheus_main ur_main.launch.py \
+     use_mock_hardware:=true use_mock_leader:=false ee_type:=robotiq controller:=factr collision:=true spawner:=true
+   ```
+
+3. **Run physical FACTR leader against real UR5e (start at reduced speed on Teach Pendant):**
+
+   ```bash
+   ros2 launch morpheus_main ur_main.launch.py \
+     robot_ip:=192.168.1.102 ee_type:=robotiq controller:=factr collision:=true
    ```
 
 ---

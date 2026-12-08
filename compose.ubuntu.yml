@@ -2,6 +2,8 @@ services:
   morpheus2:
     # Native Linux host networking supports ROS 2 DDS discovery/multicast.
     network_mode: host
+    # Privileged mode + /dev mount exposes hot-plugged serial (/dev/serial/by-id, /dev/arduino) and input devices.
+    privileged: true
     environment:
       DISPLAY: ${DISPLAY:-:0}
       WAYLAND_DISPLAY: wayland-0
@@ -11,3 +13,5 @@ services:
       - /tmp/.X11-unix:/tmp/.X11-unix
       - ${XAUTHORITY:-${HOME}/.Xauthority}:/tmp/.Xauthority:ro
       - ${XDG_RUNTIME_DIR:-/run/user/1000}/${WAYLAND_DISPLAY:-wayland-0}:/tmp/wayland-0
+      - /dev:/dev
+      - /sys/bus/usb-serial:/sys/bus/usb-serial:ro
