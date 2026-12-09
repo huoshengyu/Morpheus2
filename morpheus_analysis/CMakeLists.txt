@@ -32,18 +32,10 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
-find_package(std_msgs REQUIRED)
-find_package(geometry_msgs REQUIRED)
-find_package(moveit_msgs REQUIRED)
-find_package(morpheus_msgs REQUIRED)
 
 add_executable(${PROJECT_NAME} src/analysis.cpp)
 ament_target_dependencies(${PROJECT_NAME}
   rclcpp
-  std_msgs
-  geometry_msgs
-  moveit_msgs
-  morpheus_msgs
 )
 
 install(TARGETS ${PROJECT_NAME}
@@ -64,5 +56,5 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_analysis test/test_analysis.py)
 endif()
 
-ament_export_dependencies(ament_cmake rclcpp std_msgs geometry_msgs moveit_msgs morpheus_msgs)
+ament_export_dependencies(ament_cmake rclcpp)
 ament_package()

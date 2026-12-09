@@ -34,8 +34,6 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(rclpy REQUIRED)
-
-include_directories(include)
   
 # ------------------------------------------------------------------------------
 # Shared Resources
@@ -49,6 +47,5 @@ install(DIRECTORY launch urdf
 # ------------------------------------------------------------------------------
 ament_export_dependencies(ament_cmake)
 ament_export_dependencies(rclpy)
-ament_export_include_directories(${INCLUDE_DIRS})
 
 ament_package()

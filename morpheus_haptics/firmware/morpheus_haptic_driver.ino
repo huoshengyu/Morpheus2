@@ -130,6 +130,7 @@ void deactivateOtherMotors(uint8_t activeCh, uint8_t muxAddr) {
     HMD[i].RTP(0);
     HMD[i].stop();
     HMD[i].Mode(0x00);
+    deactivatedZ[i] = true;
   }
 }
 
@@ -225,11 +226,11 @@ void handleFeedback(char mode, float x, float y, float z) {
   bool z_in_range = (absZ < 0.07 && absZ >= 0.005);
 
   if (x_in_range || y_in_range || z_in_range) {
-    float minDist = 1.0;
+    float maxDist = -1.0;
     char axis = 'N';
-    if (x_in_range && absX < minDist) { minDist = absX; axis = 'Z'; }
-    if (y_in_range && absY < minDist) { minDist = absY; axis = 'X'; }
-    if (z_in_range && absZ < minDist) { minDist = absZ; axis = 'Y'; }
+    if (x_in_range && absX > maxDist) { maxDist = absX; axis = 'Z'; }
+    if (y_in_range && absY > maxDist) { maxDist = absY; axis = 'X'; }
+    if (z_in_range && absZ > maxDist) { maxDist = absZ; axis = 'Y'; }
 
     int ch;
     activeAxis = axis;
@@ -291,6 +292,7 @@ void handleZfeedback(char mode, float x) {
         singleActuator(ch, muxAddress);
         HMD[ch].RTP(0);
         HMD[ch].stop();
+        HMD[ch].Mode(0x00);
         deactivatedZ[ch] = true;
       }
     }
@@ -313,6 +315,7 @@ void handleZfeedback(char mode, float x) {
         singleActuator(ch, muxAddress);
         HMD[ch].RTP(0);
         HMD[ch].stop();
+        HMD[ch].Mode(0x00);
         deactivatedZ[ch] = true;
       }
     }

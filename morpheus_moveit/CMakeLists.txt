@@ -33,10 +33,6 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 
 find_package(ament_cmake REQUIRED)
-set(INCLUDE_DIRS ${ament_cmake_INCLUDE_DIRS})
-include_directories(${INCLUDE_DIRS})
-set(LIBRARY_DIRS ${ament_cmake_LIBRARIES})
-set(LIBS ${ament_cmake_LIBRARIES})
 
 # ------------------------------------------------------------------------------
 # Shared Resources
@@ -46,6 +42,5 @@ install(DIRECTORY config launch
 )
 
 ament_export_dependencies(ament_cmake)
-ament_export_include_directories(${INCLUDE_DIRS})
 
 ament_package()

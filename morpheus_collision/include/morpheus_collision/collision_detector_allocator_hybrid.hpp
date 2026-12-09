@@ -113,5 +113,5 @@ public:
   }
 };
 
-const std::string collision_detection::MorpheusCollisionDetectorAllocatorHybrid::NAME("HYBRID");
+inline const std::string collision_detection::MorpheusCollisionDetectorAllocatorHybrid::NAME("HYBRID");
 }  // namespace collision_detection

@@ -156,7 +156,11 @@ class Analysis:
             ax.set_ylabel('Y (m)')
             ax.set_zlabel('Z (m)')
 
-            rot_mats = R.from_quat(quats).as_matrix()
+            norms = np.linalg.norm(quats, axis=1)
+            valid_quats = norms > 1e-9
+            rot_mats = np.repeat(np.eye(3)[None, :, :], len(quats), axis=0)
+            if np.any(valid_quats):
+                rot_mats[valid_quats] = R.from_quat(quats[valid_quats]).as_matrix()
 
             def update_frame(frame_idx):
                 i = max(1, frame_idx + 1)

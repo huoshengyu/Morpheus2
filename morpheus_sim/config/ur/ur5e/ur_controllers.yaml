@@ -132,17 +132,17 @@ forward_position_controller:
 # https://github.com/fzi-forschungszentrum-informatik/cartesian_controllers/tree/ros2/cartesian_compliance_controller
 cartesian_compliance_controller:
   ros__parameters:
-    end_effector_link: "$(var tf_prefix)tool0"
-    robot_base_link: "$(var tf_prefix)base"
-    ft_sensor_ref_link: "$(var tf_prefix)tool0_controller"
-    compliance_ref_link: "$(var tf_prefix)tool0"
+    end_effector_link: "tool0"
+    robot_base_link: "base"
+    ft_sensor_ref_link: "tool0_controller"
+    compliance_ref_link: "tool0"
     joints:
-      - $(var tf_prefix)shoulder_pan_joint
-      - $(var tf_prefix)shoulder_lift_joint
-      - $(var tf_prefix)elbow_joint
-      - $(var tf_prefix)wrist_1_joint
-      - $(var tf_prefix)wrist_2_joint
-      - $(var tf_prefix)wrist_3_joint
+      - shoulder_pan_joint
+      - shoulder_lift_joint
+      - elbow_joint
+      - wrist_1_joint
+      - wrist_2_joint
+      - wrist_3_joint
 
     # Choose: position or velocity.
     command_interfaces:

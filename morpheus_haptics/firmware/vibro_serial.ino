@@ -53,7 +53,8 @@ void vibro_motor(float x, float y, int magnitude){
       dot = 0;
     }
 
-    analogWrite(motors[i], dot * magnitude);
+    int pwm = constrain((int)round(dot * magnitude), 0, 255);
+    analogWrite(motors[i], pwm);
   }
 }
 

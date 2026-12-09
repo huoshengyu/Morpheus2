@@ -20,6 +20,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -78,8 +79,8 @@ def generate_launch_description():
         output='screen',
         parameters=[
             {
-                'subject_id': LaunchConfiguration('subject_id'),
-                'task_name': LaunchConfiguration('task_name'),
+                'subject_id': ParameterValue(LaunchConfiguration('subject_id'), value_type=str),
+                'task_name': ParameterValue(LaunchConfiguration('task_name'), value_type=str),
                 'trial': LaunchConfiguration('trial'),
                 'auto_start': True,
                 'basename_topic': '/UCDsession/csv_basename',
@@ -94,7 +95,7 @@ def generate_launch_description():
         output='screen',
         parameters=[
             {
-                'base_dir': LaunchConfiguration('base_dir'),
+                'base_dir': ParameterValue(LaunchConfiguration('base_dir'), value_type=str),
                 'log_rate_hz': LaunchConfiguration('log_rate_hz'),
                 'record_csv': LaunchConfiguration('record_csv'),
                 'record_bag': LaunchConfiguration('record_bag'),

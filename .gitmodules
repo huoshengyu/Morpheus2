@@ -1,6 +1,3 @@
-[submodule "submodules/UR_OnRobot_ROS2"]
-	path = submodules/UR_OnRobot_ROS2
-	url = https://github.com/tonydle/UR_OnRobot_ROS2
 [submodule "submodules/OnRobot_ROS2_Driver"]
 	path = submodules/onrobot_driver
 	url = https://github.com/tonydle/OnRobot_ROS2_Driver

@@ -18,6 +18,9 @@
 # ---------------------------------------------------------------------------
 
 
+# Standard Library Imports
+from threading import Lock
+
 # Keyboard Input Imports
 from pynput import keyboard
 # ROS Imports
@@ -86,6 +89,7 @@ class KeyToJoy(Node):
         # Initialize joystick values as native Python lists for ROS 2 Jazzy rosidl type checks
         self.joy.axes = list(self._default_axes)
         self.joy.buttons = list(self._default_buttons)
+        self._joy_lock = Lock()
 
         # Create keyboard listener object
         self.listener = keyboard.Listener(
@@ -104,10 +108,11 @@ class KeyToJoy(Node):
         # Note that instance is checked first to avoid requesting nonexistent attributes
         if isinstance(key, keyboard.KeyCode) and key.char in self.keybinds.keys():
             k = key.char
-            if self.keybinds[k][0] == 0:
-                self.joy.buttons[self.keybinds[k][1]] = int(self.keybinds[k][2])
-            elif self.keybinds[k][0] == 1:
-                self.joy.axes[self.keybinds[k][1]] = float(self.keybinds[k][2])
+            with self._joy_lock:
+                if self.keybinds[k][0] == 0:
+                    self.joy.buttons[self.keybinds[k][1]] = int(self.keybinds[k][2])
+                elif self.keybinds[k][0] == 1:
+                    self.joy.axes[self.keybinds[k][1]] = float(self.keybinds[k][2])
         elif isinstance(key, keyboard.Key) and key == keyboard.Key.esc:  # If key==esc, exit
             self.listener.stop()
             if rclpy.ok():
@@ -118,14 +123,17 @@ class KeyToJoy(Node):
         # Note that instance is checked first to avoid requesting nonexistent attributes
         if isinstance(key, keyboard.KeyCode) and key.char in self.keybinds.keys():
             k = key.char
-            if self.keybinds[k][0] == 0:
-                idx = self.keybinds[k][1]
-                self.joy.buttons[idx] = int(self._default_buttons[idx])
-            elif self.keybinds[k][0] == 1:
-                self.joy.axes[self.keybinds[k][1]] = float(self._default_axes[self.keybinds[k][1]])
+            with self._joy_lock:
+                if self.keybinds[k][0] == 0:
+                    idx = self.keybinds[k][1]
+                    self.joy.buttons[idx] = int(self._default_buttons[idx])
+                elif self.keybinds[k][0] == 1:
+                    idx = self.keybinds[k][1]
+                    self.joy.axes[idx] = float(self._default_axes[idx])
 
     def publish(self):
-        self.joy_pub.publish(self.joy)
+        with self._joy_lock:
+            self.joy_pub.publish(self.joy)
 
     def timer_callback(self):
         self.publish()

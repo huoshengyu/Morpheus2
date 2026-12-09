@@ -47,7 +47,7 @@ class RobotiqGripperController(GripperActionController):
         # Parameters for gripper control
         self.declare_parameter('gripper_command_topic', 'gripper_command')
         self.declare_parameter('joint_state_topic', 'joint_states')
-        self.declare_parameter('gripper_joint', 'gripper_joint')
+        self.declare_parameter('gripper_joint', 'robotiq_85_left_knuckle_joint')
     
     def _wait_for_action_server(self):
         """Wait for the action server to be available."""
@@ -57,14 +57,18 @@ class RobotiqGripperController(GripperActionController):
 
 
 def main(args=None):
+    controller = None
     try:
         rclpy.init(args=args)
-        
         controller = RobotiqGripperController()
-        
         rclpy.spin(controller)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    finally:
+        if controller is not None:
+            controller.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':

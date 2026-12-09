@@ -36,7 +36,7 @@ def launch_setup(context):
             )
         ),
         launch_arguments={
-            'controller_type': 'xbox',
+            'controller_type': 'xbox360',
             'use_sim_time': use_sim_time,
             'frame_id': frame_id,
             'arm_group': arm_group,

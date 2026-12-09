@@ -19,7 +19,7 @@
 
 #include "morpheus_spawner/spawner.hpp"
 
-int main(int argc, char** argv)
+int main(int argc, char ** argv)
 {
   // Start ROS node
   rclcpp::init(argc, argv);
@@ -28,65 +28,60 @@ int main(int argc, char** argv)
   //rclcpp::spin(spawner_node);
   //rclcpp::shutdown();
   //return 0;
-  
+
   // Parse arguments
   std::vector<std::string> arguments(argv, argv + argc);
   std::string mesh_path;
-  Eigen::Vector3d position;
-  // std::fill(position.begin(), position.end(), 0);
-  Eigen::Vector3d euler;
-  // std::fill(euler.begin(), euler.end(), 0);
+  Eigen::Vector3d position = Eigen::Vector3d::Zero();
+  Eigen::Vector3d euler = Eigen::Vector3d::Zero();
   std::string mode = "none";
-  for (std::size_t i = 0; i < arguments.size(); i++) {
+  for (std::size_t i = 0; i + 1 < arguments.size(); i++) {
     std::string s = arguments[i];
-    //RCLCPP_INFO_STREAM(this->get_logger(), s);
     if (s == "-mesh_path") {
-      mesh_path = arguments[i+1];
-    }
-    if (s == "-x") {
-      position[0] = std::stod(arguments[i+1]);
-    }
-    if (s == "-y") {
-      position[1] = std::stod(arguments[i+1]);
-    }
-    if (s == "-z") {
-      position[2] = std::stod(arguments[i+1]);
-    }
-    if (s == "-R") {
-      euler[0] = std::stod(arguments[i+1]);
-    }
-    if (s == "-P") {
-      euler[1] = std::stod(arguments[i+1]);
-    }
-    if (s == "-Y") {
-      euler[2] = std::stod(arguments[i+1]);
-    }
-    if (s == "-mode") {
-      mode = arguments[i+1];
+      mesh_path = arguments[++i];
+    } else if (s == "-x") {
+      position[0] = std::stod(arguments[++i]);
+    } else if (s == "-y") {
+      position[1] = std::stod(arguments[++i]);
+    } else if (s == "-z") {
+      position[2] = std::stod(arguments[++i]);
+    } else if (s == "-R") {
+      euler[0] = std::stod(arguments[++i]);
+    } else if (s == "-P") {
+      euler[1] = std::stod(arguments[++i]);
+    } else if (s == "-Y") {
+      euler[2] = std::stod(arguments[++i]);
+    } else if (s == "-mode") {
+      mode = arguments[++i];
     }
   }
 
   Eigen::Quaterniond quaternion;
-  quaternion = Eigen::AngleAxisd(euler[0], Eigen::Vector3d::UnitX())
-    * Eigen::AngleAxisd(euler[1], Eigen::Vector3d::UnitY())
-    * Eigen::AngleAxisd(euler[2], Eigen::Vector3d::UnitZ());
+  quaternion = Eigen::AngleAxisd(euler[0], Eigen::Vector3d::UnitX()) *
+    Eigen::AngleAxisd(euler[1], Eigen::Vector3d::UnitY()) *
+    Eigen::AngleAxisd(euler[2], Eigen::Vector3d::UnitZ());
 
 
   Eigen::Vector3d scale = {0.0254, 0.0254, 0.0254};
 
   if (mode == "spawn") {
-    moveit_msgs::msg::CollisionObject collision_object = spawner_node->create(mesh_path, scale, position, quaternion);
+    moveit_msgs::msg::CollisionObject collision_object = spawner_node->create(mesh_path, scale,
+      position, quaternion);
     spawner_node->save(std::make_shared<moveit_msgs::msg::CollisionObject>(collision_object));
-    spawner_node->spawn(static_cast<int>(spawner_node->attached_collision_object_vector_.size() - 1));
+    spawner_node->spawn(static_cast<int>(spawner_node->attached_collision_object_vector_.size() -
+      1));
   }
   if (mode == "despawn") {
-    spawner_node->despawn(static_cast<int>(spawner_node->attached_collision_object_vector_.size() - 1));
+    spawner_node->despawn(static_cast<int>(spawner_node->attached_collision_object_vector_.size() -
+      1));
   }
   if (mode == "attach") {
-    spawner_node->attach(static_cast<int>(spawner_node->attached_collision_object_vector_.size() - 1));
+    spawner_node->attach(static_cast<int>(spawner_node->attached_collision_object_vector_.size() -
+      1));
   }
   if (mode == "detach") {
-    spawner_node->detach(static_cast<int>(spawner_node->attached_collision_object_vector_.size() - 1));
+    spawner_node->detach(static_cast<int>(spawner_node->attached_collision_object_vector_.size() -
+      1));
   }
 
   moveit_msgs::msg::CollisionObject::SharedPtr sphere_object = std::make_shared<moveit_msgs::msg::CollisionObject>();
@@ -109,12 +104,20 @@ int main(int argc, char** argv)
   moveit_msgs::msg::CollisionObject::SharedPtr mesh_object = std::make_shared<moveit_msgs::msg::CollisionObject>();
   mesh_object->header.frame_id = spawner_node->move_group_interface_->getPlanningFrame();
   mesh_object->id = "test_mesh";
-  std::string test_mesh_path = "file:///root/ros2_ws/src/morpheus_description/meshes/collision/teapot.obj";
+  std::string test_mesh_path = "file://" +
+    ament_index_cpp::get_package_share_directory("morpheus_description") +
+    "/meshes/collision/teapot.obj";
   const Eigen::Vector3d scale_eigen(0.05, 0.05, 0.05); // mm/inch
-  shapes::Mesh* m = shapes::createMeshFromResource(test_mesh_path, scale_eigen);
+  shapes::Mesh * m = shapes::createMeshFromResource(test_mesh_path, scale_eigen);
+  if (!m) {
+    RCLCPP_ERROR(spawner_node->get_logger(), "Failed to load mesh: %s", test_mesh_path.c_str());
+    rclcpp::shutdown();
+    return 1;
+  }
   shape_msgs::msg::Mesh mesh_msg;
   shapes::ShapeMsg shape_msg;
   shapes::constructMsgFromShape(m, shape_msg);
+  delete m;
   mesh_msg = boost::get<shape_msgs::msg::Mesh>(shape_msg);
 
   mesh_object->meshes.resize(2);
@@ -128,7 +131,7 @@ int main(int argc, char** argv)
   mesh_object->pose.position.y = 0.35;
   mesh_object->pose.position.z = 0.95;
   mesh_object->pose.orientation.w = 1.0;
-  
+
   mesh_object->mesh_poses.resize(2);
   mesh_object->mesh_poses[0].position.z = 0.2;
   mesh_object->mesh_poses[0].orientation.w = 1;

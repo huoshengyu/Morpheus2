@@ -43,8 +43,6 @@ find_package(ur_robot_driver REQUIRED)
 find_package(robotiq_driver REQUIRED)
 find_package(onrobot_driver REQUIRED)
 
-include_directories(include)
-
 # ------------------------------------------------------------------------------
 # Python Modules & Scripts
 # ------------------------------------------------------------------------------
@@ -82,7 +80,5 @@ ament_export_dependencies(control_msgs)
 ament_export_dependencies(ur_robot_driver)
 ament_export_dependencies(robotiq_driver)
 ament_export_dependencies(onrobot_driver)
-ament_export_include_directories(include)
-ament_export_libraries(${LIBS})
 
 ament_package()

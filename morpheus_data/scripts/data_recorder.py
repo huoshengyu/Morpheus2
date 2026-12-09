@@ -129,16 +129,17 @@ class DataRecorder(Node):
     def _discover_all_graph_topics(self):
         """Query ROS graph and append discovered active topics."""
         topic_types = self.get_topic_names_and_types()
-        for topic_name, type_list in topic_types:
-            if not type_list:
-                continue
-            # Skip internal daemon/parameter topics
-            if topic_name in ['/parameter_events', '/rosout']:
-                continue
-            if topic_name not in self.recorded_topics:
-                self.recorded_topics.append(topic_name)
-                if topic_name not in self.data_cache:
-                    self.data_cache[topic_name] = None
+        with self.lock:
+            for topic_name, type_list in topic_types:
+                if not type_list:
+                    continue
+                # Skip internal daemon/parameter topics
+                if topic_name in ['/parameter_events', '/rosout']:
+                    continue
+                if topic_name not in self.recorded_topics:
+                    self.recorded_topics.append(topic_name)
+                    if topic_name not in self.data_cache:
+                        self.data_cache[topic_name] = None
 
     def _get_msg_type_for_topic(self, topic: str):
         # 1. Query topic types from graph
@@ -168,6 +169,9 @@ class DataRecorder(Node):
             return Float64MultiArray
         elif 'distance' in clean:
             return Float64
+        self.get_logger().warn(
+            f"Could not infer message type for '{topic}'; defaulting to JointState"
+        )
         return JointState
 
     def _setup_topic_subscriptions(self):
@@ -200,32 +204,35 @@ class DataRecorder(Node):
     def init_csv_file(self):
         # If record_all_topics is enabled, refresh discovered topics before opening file
         if self.record_all_topics:
-            prev_count = len(self.recorded_topics)
+            with self.lock:
+                prev_count = len(self.recorded_topics)
             self._discover_all_graph_topics()
-            if len(self.recorded_topics) > prev_count:
-                for topic in self.recorded_topics[prev_count:]:
-                    clean_topic = topic.strip()
-                    if not clean_topic:
-                        continue
-                    msg_type = self._get_msg_type_for_topic(clean_topic)
-                    try:
-                        sub = self.create_subscription(
-                            msg_type,
-                            clean_topic,
-                            lambda msg, t=clean_topic: self._generic_callback(t, msg),
-                            10
-                        )
-                        self.subs.append(sub)
-                        self.get_logger().info(f"Subscribed to discovered topic '{clean_topic}' as {msg_type.__name__}")
-                    except Exception as e:
-                        self.get_logger().warn(f"Failed to subscribe to '{clean_topic}': {e}")
+            with self.lock:
+                new_topics = list(self.recorded_topics[prev_count:])
+            for topic in new_topics:
+                clean_topic = topic.strip()
+                if not clean_topic:
+                    continue
+                msg_type = self._get_msg_type_for_topic(clean_topic)
+                try:
+                    sub = self.create_subscription(
+                        msg_type,
+                        clean_topic,
+                        lambda msg, t=clean_topic: self._generic_callback(t, msg),
+                        10
+                    )
+                    self.subs.append(sub)
+                    self.get_logger().info(f"Subscribed to discovered topic '{clean_topic}' as {msg_type.__name__}")
+                except Exception as e:
+                    self.get_logger().warn(f"Failed to subscribe to '{clean_topic}': {e}")
 
         if self.record_csv:
             with self.lock:
                 if self.csv_file:
                     self.csv_file.close()
 
-                csv_path = os.path.join(self.base_dir, f"{self.current_basename}.csv")
+                safe_name = os.path.basename(self.current_basename or 'session_log').replace('..', '_')
+                csv_path = os.path.join(self.base_dir, f"{safe_name}.csv")
                 file_exists = os.path.isfile(csv_path)
                 mode = 'a' if self.append and file_exists else 'w'
                 self.csv_file = open(csv_path, mode=mode, newline='')
@@ -263,7 +270,12 @@ class DataRecorder(Node):
 
         self._stop_bag_recording()
 
-        bag_path = os.path.join(self.base_dir, f"{self.current_basename}_bag")
+        safe_name = os.path.basename(self.current_basename or 'session_log').replace('..', '_')
+        bag_path = os.path.join(self.base_dir, f"{safe_name}_bag")
+        suffix = 1
+        while os.path.exists(bag_path):
+            bag_path = os.path.join(self.base_dir, f"{safe_name}_bag_{suffix}")
+            suffix += 1
         if self.record_all_topics:
             cmd = ['ros2', 'bag', 'record', '-a', '-o', bag_path]
             self.get_logger().info(f"Started rosbag2 recording (all topics: -a) to {bag_path}")
@@ -283,13 +295,18 @@ class DataRecorder(Node):
                 cmd,
                 start_new_session=True,
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL
+                stderr=subprocess.PIPE
             )
+            ret = self.bag_process.poll()
+            if ret is not None and ret != 0:
+                err = self.bag_process.stderr.read().decode(errors='replace').strip()
+                self.get_logger().error(f"rosbag2 exited immediately with code {ret}: {err}")
+                self.bag_process = None
         except Exception as e:
             self.get_logger().error(f"Failed to start rosbag2: {e}")
 
     def basename_callback(self, msg: String):
-        new_name = msg.data.strip()
+        new_name = os.path.basename(msg.data.strip()).replace('..', '_')
         if new_name and new_name != self.current_basename:
             self.current_basename = new_name
             self.init_csv_file()
@@ -341,7 +358,7 @@ class DataRecorder(Node):
             return
 
         if self.current_basename is None:
-            if (self.get_clock().now() - self.start_time).nanoseconds * 1e-9 < 1.0:
+            if (self.get_clock().now() - self.start_time).nanoseconds * 1e-9 < 2.5:
                 return
             self.current_basename = "session_log"
 

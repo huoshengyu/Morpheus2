@@ -135,9 +135,11 @@ public:
 
     ~SerialCollisionSender() override
     {
+        sendStopCommand();
         if (serial_port_ >= 0)
         {
             close(serial_port_);
+            serial_port_ = -1;
         }
     }
 
@@ -189,7 +191,16 @@ private:
 
         speed_t speed = B115200;
         if (baud_rate_ == 9600) speed = B9600;
+        else if (baud_rate_ == 19200) speed = B19200;
+        else if (baud_rate_ == 38400) speed = B38400;
         else if (baud_rate_ == 57600) speed = B57600;
+        else if (baud_rate_ == 115200) speed = B115200;
+        else if (baud_rate_ == 230400) speed = B230400;
+        else
+        {
+            RCLCPP_WARN(this->get_logger(), "Unsupported baud rate %d; defaulting to 115200.", baud_rate_);
+            baud_rate_ = 115200;
+        }
 
         cfsetispeed(&tty, speed);
         cfsetospeed(&tty, speed);
@@ -203,7 +214,7 @@ private:
             return;
         }
 
-        // Toggle DTR to reset Arduino
+        // Toggle DTR to reset Arduino and allow bootloader to settle
         int flags;
         ioctl(serial_port_, TIOCMGET, &flags);
         flags &= ~TIOCM_DTR;
@@ -211,6 +222,7 @@ private:
         usleep(100000);
         flags |= TIOCM_DTR;
         ioctl(serial_port_, TIOCMSET, &flags);
+        usleep(1500000);
 
         tcflush(serial_port_, TCIFLUSH);
         RCLCPP_INFO(this->get_logger(), "Serial port %s opened successfully at %d baud", port_name_.c_str(), baud_rate_);
@@ -411,12 +423,14 @@ private:
         std::string link2 = msg.contact_body_2;
         char send_char = classifyLink(link1, link2);
 
-        float distancex = msg.normal.x * msg.depth;
-        float distancey = msg.normal.y * msg.depth;
-        float distancez = msg.normal.z * msg.depth;
-
         if (msg.depth <= threshold_distance_)
         {
+            // Keep directional magnitude non-zero at exact contact (depth == 0) or penetration (depth < 0)
+            float effective_depth = std::max(0.01f, static_cast<float>(msg.depth));
+            float distancex = static_cast<float>(msg.normal.x) * effective_depth;
+            float distancey = static_cast<float>(msg.normal.y) * effective_depth;
+            float distancez = static_cast<float>(msg.normal.z) * effective_depth;
+
             last_contact_time_ = this->now();
             is_active_ = true;
 

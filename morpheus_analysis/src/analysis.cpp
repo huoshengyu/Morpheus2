@@ -152,16 +152,42 @@ public:
   static std::vector<std::string> lineToCells(const std::string& line)
   {
     std::vector<std::string> result;
-    std::stringstream line_stream(line);
     std::string cell;
-    while (std::getline(line_stream, cell, ','))
+    bool in_quotes = false;
+    for (std::size_t i = 0; i < line.size(); ++i)
     {
-      if (!cell.empty() && cell.back() == '\r')
+      char c = line[i];
+      if (c == '"')
       {
-        cell.pop_back();
+        if (in_quotes && i + 1 < line.size() && line[i + 1] == '"')
+        {
+          cell.push_back('"');
+          ++i;
+        }
+        else
+        {
+          in_quotes = !in_quotes;
+        }
       }
-      result.push_back(cell);
+      else if (c == ',' && !in_quotes)
+      {
+        if (!cell.empty() && cell.back() == '\r')
+        {
+          cell.pop_back();
+        }
+        result.push_back(cell);
+        cell.clear();
+      }
+      else
+      {
+        cell.push_back(c);
+      }
     }
+    if (!cell.empty() && cell.back() == '\r')
+    {
+      cell.pop_back();
+    }
+    result.push_back(cell);
     return result;
   }
 

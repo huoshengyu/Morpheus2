@@ -34,7 +34,6 @@ endif()
 
 # Find required packages
 find_package(ament_cmake REQUIRED)
-find_package(ament_cmake_python REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(moveit_core REQUIRED)
 find_package(moveit_ros_planning REQUIRED)
@@ -43,12 +42,12 @@ find_package(moveit_msgs REQUIRED)
 find_package(morpheus_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(geometry_msgs REQUIRED)
-find_package(rosidl_default_generators REQUIRED)
-find_package(rclpy REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
 find_package(tf2_eigen REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
+find_package(geometric_shapes REQUIRED)
 
 include_directories(include)
 
@@ -57,11 +56,11 @@ include_directories(include)
 # ------------------------------------------------------------------------------
 add_library(spawner_node src/spawner.cpp)
 ament_target_dependencies(spawner_node
-  rclcpp 
-  std_msgs 
-  tf2_eigen 
-  moveit_ros_planning_interface 
-  moveit_ros_planning 
+  rclcpp
+  std_msgs
+  tf2_eigen
+  moveit_ros_planning_interface
+  moveit_ros_planning
   morpheus_msgs
 )
 
@@ -74,30 +73,23 @@ ament_target_dependencies(spawner
 add_executable(test_spawner test/test_spawner.cpp)
 target_link_libraries(test_spawner spawner_node)
 ament_target_dependencies(test_spawner
-  rclcpp 
-  std_msgs 
-  tf2_eigen 
-  moveit_ros_planning_interface 
-  moveit_ros_planning 
+  rclcpp
+  std_msgs
+  tf2_eigen
+  moveit_ros_planning_interface
+  moveit_ros_planning
   morpheus_msgs
 )
 
-install(TARGETS spawner_node spawner test_spawner
-  DESTINATION lib/${PROJECT_NAME}
+install(TARGETS spawner_node
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 
-# ------------------------------------------------------------------------------
-# Python Modules & Scripts
-# ------------------------------------------------------------------------------
-file(GLOB PYTHON_SCRIPTS
-  RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
-  ${PROJECT_NAME}/*.py
-)
-install(PROGRAMS ${PYTHON_SCRIPTS}
+install(TARGETS spawner test_spawner
   DESTINATION lib/${PROJECT_NAME}
 )
-
-ament_python_install_package(${PROJECT_NAME})
 
 # ------------------------------------------------------------------------------
 # Shared Resources
@@ -107,10 +99,14 @@ install(DIRECTORY config launch
 )
 install(
   DIRECTORY include/
-  DESTINATION include/${PROJECT_NAME}
+  DESTINATION include
 )
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_spawner_unit test/test_spawner_unit.cpp)
+  target_link_libraries(test_spawner_unit spawner_node)
+
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   # comment the line when a copyright and license is added to all source files
@@ -125,18 +121,15 @@ endif()
 # ------------------------------------------------------------------------------
 # Export
 # ------------------------------------------------------------------------------
-ament_export_dependencies(ament_cmake_python)
 ament_export_dependencies(std_msgs)
 ament_export_dependencies(moveit_ros_planning_interface)
 ament_export_dependencies(moveit_msgs)
 ament_export_dependencies(morpheus_msgs)
 ament_export_dependencies(tf2)
 ament_export_dependencies(geometry_msgs)
-ament_export_dependencies(rosidl_default_generators)
-ament_export_dependencies(rclpy)
 ament_export_dependencies(rclcpp)
 ament_export_dependencies(tf2_eigen)
-ament_export_include_directories(${INCLUDE_DIRS})
-ament_export_libraries(${LIBS})
+ament_export_include_directories(include)
+ament_export_libraries(spawner_node)
 
 ament_package()

@@ -79,9 +79,12 @@ def joy_msg_to_dict(
             axes[i] = np.clip(axes[i], -input_max, input_max)
 
     # Calculate joy_dict values based on button and axis inputs
-    # Pad buttons and axes to max button length (21)
-    padded_buttons = np.append(buttons, [0] * (21 - len(buttons)))
-    padded_axes = np.append(axes, [0] * (21 - len(axes)))
+    # Pad or truncate buttons and axes to fixed length (21)
+    max_len = 21
+    btn_slice = buttons[:max_len]
+    axis_slice = axes[:max_len]
+    padded_buttons = np.pad(btn_slice, (0, max_len - len(btn_slice)), constant_values=0)
+    padded_axes = np.pad(axis_slice, (0, max_len - len(axis_slice)), constant_values=0.0)
     cmd = np.array([padded_buttons, padded_axes])
     joy_dict = {}
     try:

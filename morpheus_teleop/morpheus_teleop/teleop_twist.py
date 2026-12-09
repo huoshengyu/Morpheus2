@@ -26,7 +26,6 @@ from threading import Lock
 # ROS & General Imports
 from geometry_msgs.msg import PoseStamped, TwistStamped, WrenchStamped
 from morpheus_msgs.action import MoveToNamedTarget
-from morpheus_teleop.utils import apply_twist, transform_to_pose
 import numpy as np
 import rclpy
 from rclpy.action import ActionClient
@@ -43,10 +42,12 @@ try:
     from morpheus_teleop.frame_utils import rearrange_command, transform_command
     from morpheus_teleop.joy_utils import joy_msg_to_dict
     from morpheus_teleop.teleop_base import TeleopBase
+    from morpheus_teleop.utils import apply_twist, transform_to_pose
 except (ImportError, ModuleNotFoundError):
     from frame_utils import rearrange_command, transform_command
     from joy_utils import joy_msg_to_dict
     from teleop_base import TeleopBase
+    from utils import apply_twist, transform_to_pose
 
 
 class TeleopTwist(TeleopBase):
@@ -293,6 +294,10 @@ class TeleopTwist(TeleopBase):
         self.gripper_command = gripper_command
 
     def publish(self) -> None:
+        # If waiting on an action goal response or result, skip duplicate goal triggers
+        if self._waiting:
+            return
+
         # If menu/share button is pressed, move to named target
         home_target = 'Home' if self.arm_group == 'interbotix_arm' else 'home'
         sleep_target = 'Sleep' if self.arm_group == 'interbotix_arm' else 'up'
@@ -349,7 +354,8 @@ class TeleopTwist(TeleopBase):
         goal_msg = MoveToNamedTarget.Goal()
         goal_msg.target_name = name
 
-        # Send goal to action server
+        # Send goal to action server and mark waiting immediately to prevent duplicates
+        self._waiting = True
         self._move_to_named_target_action_client.wait_for_server()
         self._move_to_named_target_response_future = (
             self._move_to_named_target_action_client.send_goal_async(goal_msg)
@@ -360,10 +366,16 @@ class TeleopTwist(TeleopBase):
         return True
 
     def _move_to_named_target_response_callback(self, future) -> None:
-        # Set wait variable to True if the action goal is accepted
-        goal_handle = future.result()
+        # Clear wait flag if the action goal is rejected or fails
+        try:
+            goal_handle = future.result()
+        except Exception as e:
+            self.get_logger().warn(f'Move to named target goal request failed: {e}')
+            self._waiting = False
+            return
         if not goal_handle.accepted:
             self.get_logger().info('Move to named target rejected')
+            self._waiting = False
             return
         self.get_logger().info('Move to named target accepted')
         self._waiting = True
@@ -381,17 +393,21 @@ class TeleopTwist(TeleopBase):
 
     def _move_to_named_target_result_callback(self, future) -> None:
         # Stop waiting and allow controls to resume publishing, regardless of result
-        result = future.result().result
-        self.get_logger().info('Move to named target result: {0}'.format(result.error_code))
-        self._waiting = False
+        try:
+            result = future.result().result
+            self.get_logger().info('Move to named target result: {0}'.format(result.error_code))
+        except Exception as e:
+            self.get_logger().warn(f'Move to named target result error: {e}')
+        finally:
+            self._waiting = False
 
     def _joy_callback(self, msg) -> None:
         # Retrieve joy_msg and store a safe copy
-        self.joy_msg_mutex.acquire()
-        self.joy_msg = deepcopy(msg)
-        self.joy_msg_mutex.release()
+        with self.joy_msg_mutex:
+            self.joy_msg = deepcopy(msg)
+            joy_copy = self.joy_msg
         # Process and publish
-        self.update(self.joy_msg)
+        self.update(joy_copy)
 
 
 def main(args=None):

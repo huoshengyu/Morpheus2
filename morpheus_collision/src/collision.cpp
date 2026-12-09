@@ -248,8 +248,15 @@ public:
         if (!gripper_group_.empty() && robot_model->hasJointModelGroup(gripper_group_))
         {
             const auto* gripper_group_model = robot_model->getJointModelGroup(gripper_group_);
-            std::vector<std::string> gripper_links = gripper_group_model->getLinkModelNames();
-            robot_link_vector_.insert(robot_link_vector_.end(), gripper_links.begin(), gripper_links.end());
+            if (gripper_group_model)
+            {
+                std::vector<std::string> gripper_links = gripper_group_model->getLinkModelNames();
+                robot_link_vector_.insert(robot_link_vector_.end(), gripper_links.begin(), gripper_links.end());
+            }
+            else
+            {
+                RCLCPP_WARN(this->get_logger(), "Gripper group '%s' not found in robot model.", gripper_group_.c_str());
+            }
         }
 
         try
@@ -442,14 +449,23 @@ public:
     {
         Eigen::VectorXd wrench(6);
         wrench << resultant_force, resultant_moment;
-        if (wrench.norm() > 1e-6)
+        if (wrench.norm() > 1e-6 && gsr && gsr->dfce_ && gsr->dfce_->state_ && !link_name.empty())
         {
+            const auto* arm_jmg = gsr->dfce_->state_->getJointModelGroup(arm_group_);
+            const auto* link_model = gsr->dfce_->state_->getLinkModel(link_name);
+            if (!arm_jmg || !link_model)
+            {
+                return;
+            }
             // Get Jacobian for this link's tip point. An offset could be added if necessary.
             Eigen::MatrixXd jacobian;
-            gsr->dfce_->state_->getJacobian(gsr->dfce_->state_->getJointModelGroup(arm_group_), gsr->dfce_->state_->getLinkModel(link_name), offset, jacobian);
+            gsr->dfce_->state_->getJacobian(arm_jmg, link_model, offset, jacobian);
 
             // tau = J^T * wrench (6-DOF resultant force and moment)
-            joint_torques += jacobian.transpose() * wrench;
+            if (jacobian.rows() == 6 && jacobian.cols() == joint_torques.size())
+            {
+                joint_torques += jacobian.transpose() * wrench;
+            }
         }
     }
 
@@ -533,12 +549,19 @@ public:
                              const EigenSTL::vector_Vector3d& resultant_moments,
                              Eigen::VectorXd& joint_torques)
     {
-        if (!gsr || !collision_env_hybrid_)
+        if (!gsr || !collision_env_hybrid_ || !gsr->dfce_ || !gsr->dfce_->state_)
         {
+            joint_torques.resize(0);
             return;
         }
 
-        joint_torques = Eigen::VectorXd::Zero(gsr->dfce_->state_->getJointModelGroup(arm_group_)->getActiveVariableCount());
+        const auto* arm_jmg = gsr->dfce_->state_->getJointModelGroup(arm_group_);
+        if (!arm_jmg)
+        {
+            joint_torques.resize(0);
+            return;
+        }
+        joint_torques = Eigen::VectorXd::Zero(arm_jmg->getActiveVariableCount());
 
         // The gsr_ (GroupStateRepresentation) contains gradients for each link and each attached object
         // Gradients are in world frame. We map them to joint torques using the Jacobian: tau = J^T * F
@@ -671,16 +694,25 @@ public:
             relative_contacts_.push_back(contactToRelativeContact(contact));
         }
 
-        getCollisionGradients(
-            c_req_,
-            c_res_,
-            planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getCurrentState(),
-            &planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getAllowedCollisionMatrix(),
-            gsr_
-        );
+        {
+            auto locked_scene = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_);
+            getCollisionGradients(
+                c_req_,
+                c_res_,
+                locked_scene->getCurrentState(),
+                &locked_scene->getAllowedCollisionMatrix(),
+                gsr_
+            );
+        }
         if (!gsr_)
         {
             RCLCPP_WARN(this->get_logger(), "Failed to get group state representation.");
+            proximity_link_names_.clear();
+            proximity_poses_.clear();
+            proximity_forces_.clear();
+            proximity_moments_.clear();
+            proximity_torques_.resize(0);
+            return;
         }
         getProximityLinkNames(gsr_, proximity_link_names_);
         getProximityPoses(gsr_, proximity_link_names_, proximity_poses_);
@@ -835,10 +867,15 @@ public:
         // Publish joint torques associated with proximity gradients
         if (proximity_torques_.size() > 0)
         { 
-            sensor_msgs::msg::JointState torque_msg;
-            torque_msg.name = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getCurrentState().getJointModelGroup(arm_group_)->getActiveJointModelNames();
-            torque_msg.effort = std::vector<double>(proximity_torques_.data(), proximity_torques_.data() + proximity_torques_.size());
-            collision_avoidance_torque_publisher_->publish(torque_msg);
+            auto locked_scene = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_);
+            const auto* arm_jmg = locked_scene->getCurrentState().getJointModelGroup(arm_group_);
+            if (arm_jmg)
+            {
+                sensor_msgs::msg::JointState torque_msg;
+                torque_msg.name = arm_jmg->getActiveJointModelNames();
+                torque_msg.effort = std::vector<double>(proximity_torques_.data(), proximity_torques_.data() + proximity_torques_.size());
+                collision_avoidance_torque_publisher_->publish(torque_msg);
+            }
         }
     }
 
@@ -864,6 +901,10 @@ public:
         std::vector<collision_detection::Contact> sorted_contacts;
         for (auto const& key_value : res.contacts)
         {
+            if (key_value.second.empty())
+            {
+                continue;
+            }
             // Split into keys and values for readability
             auto key = key_value.first;
             auto contact = key_value.second[0]; // Only get nearest contact
@@ -957,6 +998,10 @@ public:
         // Iterate over key-value pairs of contact_map
         for (const auto& key_value : contact_map) 
         {
+            if (key_value.second.empty())
+            {
+                continue;
+            }
             // Separate keys from values for readability
             const std::pair<std::string, std::string>& key = key_value.first;
             auto contact = key_value.second[0];
@@ -1065,8 +1110,21 @@ public:
         // contact.normal is given in the link's reference frame
         // contact.depth is the position of the contact relative to the height of the link model's bounding box
 
-        // Get transformation matrix from world frame to link frame
-        Eigen::Affine3d link_tf = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getCurrentState().getGlobalLinkTransform(contact.body_name_1).inverse();
+        // Get transformation matrix from world frame to link frame (or parent link for attached bodies)
+        Eigen::Affine3d link_tf = Eigen::Affine3d::Identity();
+        {
+            auto locked_scene = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_);
+            const auto& state = locked_scene->getCurrentState();
+            const moveit::core::LinkModel* link_model = state.getLinkModel(contact.body_name_1);
+            if (!link_model && isRobotAttached(contact.body_type_1))
+            {
+                link_model = state.getRigidlyConnectedParentLinkModel(contact.body_name_1);
+            }
+            if (link_model)
+            {
+                link_tf = state.getGlobalLinkTransform(link_model).inverse();
+            }
+        }
 
         // Transform the contact position and normal to the link frame
         Eigen::Vector3d contact_pos_link_frame = link_tf * contact.pos;

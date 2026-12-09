@@ -111,5 +111,5 @@ public:
   }
 };
 
-const std::string collision_detection::MorpheusCollisionDetectorAllocatorDistanceField::NAME("DISTANCE_FIELD");
+inline const std::string collision_detection::MorpheusCollisionDetectorAllocatorDistanceField::NAME("DISTANCE_FIELD");
 }  // namespace collision_detection

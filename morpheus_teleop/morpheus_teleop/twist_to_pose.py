@@ -39,7 +39,6 @@ class TwistToPose(Node):
         # Get params
         self.frame_id = self.declare_parameter('frame_id', 'base').value
         self.end_effector = self.declare_parameter('end_effector', 'tool0').value
-        self.rate = self.create_rate(self.declare_parameter('publishing_rate', 125).value)
 
         # Get topics
         self.twist_topic = self.declare_parameter('twist_topic', 'target_twist').value
@@ -63,7 +62,7 @@ class TwistToPose(Node):
         self.pose_stamped = PoseStamped()
 
     def lookup_transform(
-        self, target_frame=None, source_frame=None, time=Time(), timeout=Duration(seconds=1)
+        self, target_frame=None, source_frame=None, time=Time(), timeout=Duration(seconds=0)
     ):
         """Look up a transform from the tf_buffer with error handling."""
         target_frame = target_frame if target_frame is not None else self.frame_id

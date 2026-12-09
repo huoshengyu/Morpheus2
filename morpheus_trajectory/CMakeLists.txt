@@ -84,6 +84,9 @@ install(PROGRAMS
 install(DIRECTORY config launch
   DESTINATION share/${PROJECT_NAME}
 )
+install(DIRECTORY include/
+  DESTINATION include
+)
 
 ament_export_dependencies(ament_cmake)
 ament_export_dependencies(rclcpp)

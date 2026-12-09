@@ -68,6 +68,7 @@ file(GLOB PYTHON_SCRIPTS
   RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
   ${PROJECT_NAME}/*.py
 )
+list(FILTER PYTHON_SCRIPTS EXCLUDE REGEX "__init__\\.py$")
 install(PROGRAMS ${PYTHON_SCRIPTS}
   DESTINATION lib/${PROJECT_NAME}
 )
@@ -82,6 +83,9 @@ install(DIRECTORY config launch
 )
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_teleop_utils test/test_teleop_utils.py)
+
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   # comment the line when a copyright and license is added to all source files

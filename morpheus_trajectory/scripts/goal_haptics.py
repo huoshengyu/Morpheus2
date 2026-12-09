@@ -97,14 +97,23 @@ class GoalHaptics(Node):
             rot = tf.transform.rotation
             ee_pose = [trans.x, trans.y, trans.z, rot.x, rot.y, rot.z, rot.w]
 
-            trans_dist = np.linalg.norm(np.array(self.goal_pose[:3]) - np.array(ee_pose[:3]))
-            r_goal = R.from_quat(self.goal_pose[3:])
-            r_ee = R.from_quat(ee_pose[3:])
+            goal_quat = np.array(self.goal_pose[3:], dtype=float)
+            ee_quat = np.array(ee_pose[3:], dtype=float)
+            if np.linalg.norm(goal_quat) < 1e-9 or np.linalg.norm(ee_quat) < 1e-9:
+                return
+            r_goal = R.from_quat(goal_quat)
+            r_ee = R.from_quat(ee_quat)
             rot_dist = (r_goal * r_ee.inv()).magnitude()
 
-            self.cost = float(trans_dist + 0.1 * rot_dist)
-        except Exception:
-            pass
+            pos_diff = np.array(self.goal_pose[:3]) - np.array(ee_pose[:3])
+            pos_weights = np.array(self.goal_weights[:3], dtype=float)
+            rot_weight = float(np.mean(self.goal_weights[3:])) if len(self.goal_weights) > 3 else 0.1
+            self.cost = float(np.linalg.norm(pos_diff * pos_weights) + rot_weight * rot_dist)
+        except Exception as exc:
+            self.get_logger().debug(
+                f'GoalHaptics TF/cost update skipped: {exc}',
+                throttle_duration_sec=5.0,
+            )
 
     def publish(self):
         if self.cost is None:
@@ -152,7 +161,8 @@ def main(args=None):
         pass
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':

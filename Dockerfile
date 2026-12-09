@@ -55,12 +55,10 @@ RUN locale-gen en_US en_US.UTF-8 \
 # Set the working directory in the container
 WORKDIR /root/ros2_ws/
 
-# Create the venv and install requirements before copying frequently changed source.
+# Create the venv and install Python requirements before copying source.
 # These layers are invalidated only when their dependency manifests change.
 ENV VIRTUAL_ENV=/root/ros2_ws/.venv
 RUN python3 -m venv ${VIRTUAL_ENV} --system-site-packages --symlinks
-ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
-ENV PYTHONPATH="${VIRTUAL_ENV}/lib/python3.12/site-packages:${PYTHONPATH}"
 
 COPY requirements.txt /tmp/morpheus-requirements.txt
 COPY submodules/gello_software/requirements.txt /tmp/gello-requirements.txt
@@ -83,12 +81,14 @@ RUN source /opt/ros/${ROS_DISTRO}/setup.bash \
       --from-paths ./src/ \
       --ignore-src \
     && rm -rf /var/lib/apt/lists/*
-# Build the ROS workspace
+# Build the ROS workspace with system Jazzy Python before exposing .venv globally
 RUN source /opt/ros/${ROS_DISTRO}/setup.bash \
     && colcon build --symlink-install
 
-# Source the workspace setup files on container startup
+# Source the workspace setup files and expose the venv after the ROS build
 RUN echo "source /root/ros2_ws/install/setup.bash" >> ~/.bashrc
+ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
+ENV PYTHONPATH="${VIRTUAL_ENV}/lib/python3.12/site-packages"
 
 # Install editable GELLO and Dynamixel packages after source is available
 RUN ${VIRTUAL_ENV}/bin/python3 -m pip install --no-cache-dir -e ./src/submodules/gello_software/. --use-pep517 \

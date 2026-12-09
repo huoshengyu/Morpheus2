@@ -27,6 +27,7 @@ from launch.substitutions import (
     TextSubstitution,
 )
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -71,6 +72,7 @@ def launch_setup(context):
     gazebo_gui = LaunchConfiguration('gazebo_gui')
     world_file = LaunchConfiguration('world_file')
     controllers_file = LaunchConfiguration('controllers_file')
+    namespace = LaunchConfiguration('namespace')
 
     script_filename = PathJoinSubstitution(
         [
@@ -188,9 +190,35 @@ def launch_setup(context):
             'simulation_controllers:=',
             controllers_file,
             ' ',
+            'ros_namespace:=',
+            namespace,
+            ' ',
             'force_abs_paths:=true',
             ' ',
         ]
+    )
+
+    robot_description = {
+        'robot_description': ParameterValue(robot_description_content, value_type=str)
+    }
+
+    robot_state_publisher_node = Node(
+        package='robot_state_publisher',
+        executable='robot_state_publisher',
+        output='screen',
+        parameters=[{'use_sim_time': True}, robot_description],
+    )
+
+    joint_state_broadcaster_spawner = Node(
+        package='controller_manager',
+        executable='spawner',
+        arguments=['joint_state_broadcaster', '--controller-manager', '/controller_manager'],
+    )
+
+    arm_controller_spawner = Node(
+        package='controller_manager',
+        executable='spawner',
+        arguments=['joint_trajectory_controller', '-c', '/controller_manager'],
     )
 
     ros_gz_spawn = Node(
@@ -229,9 +257,12 @@ def launch_setup(context):
     )
 
     nodes_to_start = [
+        robot_state_publisher_node,
         ros_gz_spawn,
         ros_gz_sim_launch_description,
         ros_gz_sim_bridge,
+        joint_state_broadcaster_spawner,
+        arm_controller_spawner,
     ]
 
     return nodes_to_start
@@ -371,9 +402,9 @@ def generate_launch_description():
             'description_file',
             default_value=PathJoinSubstitution(
                 [
-                    FindPackageShare('morpheus_driver'),
+                    FindPackageShare('morpheus_sim'),
                     'urdf',
-                    'ur_endeffector_control.urdf.xacro'
+                    'ur_gz.urdf.xacro',
                 ]
             ),
             description='URDF/XACRO description file with the robot.',

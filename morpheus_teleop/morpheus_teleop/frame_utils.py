@@ -53,6 +53,7 @@ def rearrange_command(command, logger=get_logger('frame_utils')):
 
 # Perform coordinate transfer by dynamically rotating to target_frame from source_frame
 def transform_command(command, tf_stamped, logger=get_logger('frame_utils')):
+    transformed_command = command
     try:
         # Lookup the transform from source_frame to target_frame
         transform_quaternion = [

@@ -39,6 +39,8 @@
 // Geometry
 #include <algorithm>
 #include <chrono>
+#include <limits>
+#include <sstream>
 // Local Imports
 #include "morpheus_teleop/button_mappings.hpp"
 
@@ -360,7 +362,12 @@ class TrajectoryNode : public rclcpp::Node
                 {
                     moveit_msgs::msg::RobotTrajectory msg;
                     std::vector<geometry_msgs::msg::Pose> segment = {waypoints[i], waypoints[i+1]};
-                    move_group_interface_->computeCartesianPath(segment, step, msg);
+                    double fraction = move_group_interface_->computeCartesianPath(segment, step, msg);
+                    if (fraction <= 0.0 || msg.joint_trajectory.points.empty())
+                    {
+                        RCLCPP_WARN(this->get_logger(), "Failed to compute cartesian path for segment %zu (fraction=%.3f)", i, fraction);
+                        continue;
+                    }
                     robot_trajectory::RobotTrajectory trajectory(robot_model, joint_model_group);
                     trajectory.setRobotTrajectoryMsg(*robot_state, msg);
                     trajectory_vector_.push_back(trajectory);
@@ -378,7 +385,12 @@ class TrajectoryNode : public rclcpp::Node
                     move_group_interface_->setMaxVelocityScalingFactor(velocity_vector_[std::min(i, velocity_vector_.size() - 1)]);
 
                     moveit::planning_interface::MoveGroupInterface::Plan plan;
-                    move_group_interface_->plan(plan);
+                    auto plan_result = move_group_interface_->plan(plan);
+                    if (plan_result != moveit::core::MoveItErrorCode::SUCCESS || plan.trajectory.joint_trajectory.points.empty())
+                    {
+                        RCLCPP_WARN(this->get_logger(), "Failed to plan joint trajectory for target %zu (code=%d)", i, plan_result.val);
+                        continue;
+                    }
                     robot_trajectory::RobotTrajectory trajectory(robot_model, joint_model_group);
                     trajectory.setRobotTrajectoryMsg(*robot_state, plan.start_state, plan.trajectory);
                     trajectory_vector_.push_back(trajectory);
@@ -440,7 +452,13 @@ class TrajectoryNode : public rclcpp::Node
 
         void timerCallback()
         {
-            if (!initialized_ || trajectory_vector_.empty())
+            if (!initialized_ || !move_group_interface_ || trajectory_vector_.empty())
+            {
+                return;
+            }
+
+            const std::string ee_link = move_group_interface_->getEndEffectorLink();
+            if (ee_link.empty())
             {
                 return;
             }
@@ -458,7 +476,11 @@ class TrajectoryNode : public rclcpp::Node
             {
                 return;
             }
-            auto transform_deque = getTransforms(waypoints, move_group_interface_->getEndEffectorLink());
+            auto transform_deque = getTransforms(waypoints, ee_link);
+            if (transform_deque.empty())
+            {
+                return;
+            }
 
             if (segment_index_ >= trajectory_vector_.size())
             {
@@ -470,14 +492,18 @@ class TrajectoryNode : public rclcpp::Node
             {
                 return;
             }
-            auto transform_deque_segment = getTransforms(waypoints_segment, move_group_interface_->getEndEffectorLink());
+            auto transform_deque_segment = getTransforms(waypoints_segment, ee_link);
+            if (transform_deque_segment.empty())
+            {
+                return;
+            }
 
-            Eigen::Affine3d tcp_transform = current_state.getGlobalLinkTransform(move_group_interface_->getEndEffectorLink());
+            Eigen::Affine3d tcp_transform = current_state.getGlobalLinkTransform(ee_link);
             std::vector<Eigen::Affine3d> transform_vector = getNearestTransform(transform_deque_segment, tcp_transform);
             nearest_ = transform_vector[0];
             forward_ = transform_vector[1];
 
-            Eigen::Affine3d target_transform = waypoints_segment.back().getGlobalLinkTransform(move_group_interface_->getEndEffectorLink());
+            Eigen::Affine3d target_transform = waypoints_segment.back().getGlobalLinkTransform(ee_link);
             goal_ = getRelativeTransform(tcp_transform, target_transform);
 
             publishVectors(nearest_.translation(), forward_.translation(), goal_.translation());
@@ -528,23 +554,25 @@ class TrajectoryNode : public rclcpp::Node
         std::deque<Eigen::Affine3d> getTransforms(std::vector<moveit::core::RobotState> waypoints, std::string link = "tcp_link")
         {
             std::deque<Eigen::Affine3d> transform_deque;
-            for (auto robot_state : waypoints) // robot_state::RobotStatePtr
+            for (auto& robot_state : waypoints) // robot_state::RobotStatePtr
             {
-                Eigen::Affine3d transform;
-                bool success = false;
-                while (!success)
+                if (!robot_state.getRobotModel() || !robot_state.getRobotModel()->hasLinkModel(link))
                 {
-                    try
-                    {
-                        transform = robot_state.getGlobalLinkTransform(link); // moveit::core::RobotState
-                        success = true;
-                    }
-                    catch (...)
-                    {
-                        continue;
-                    }
+                    RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                                          "Link '%s' not found in robot model", link.c_str());
+                    return {};
                 }
-                transform_deque.push_back(transform);
+                try
+                {
+                    robot_state.updateLinkTransforms();
+                    transform_deque.push_back(robot_state.getGlobalLinkTransform(link));
+                }
+                catch (const std::exception& e)
+                {
+                    RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                                          "Failed to get global transform for link '%s': %s", link.c_str(), e.what());
+                    return {};
+                }
             }
             return transform_deque;
         }
@@ -567,12 +595,17 @@ class TrajectoryNode : public rclcpp::Node
         // Return a pair of the transform and its translational distance from P
         std::vector<Eigen::Affine3d> getNearestTransform(std::deque<Eigen::Affine3d> transform_deque, Eigen::Affine3d P)
         {
+            if (transform_deque.empty())
+            {
+                return {Eigen::Affine3d::Identity(), Eigen::Affine3d::Identity()};
+            }
+
             // Instantiate loop variables
-            int best_index;
+            std::size_t best_index = 0;
             double min_distance = std::numeric_limits<double>::infinity();
-            double interpolation_param_nearest;
-            Eigen::Affine3d A_nearest;
-            Eigen::Affine3d B_nearest;
+            double interpolation_param_nearest = 0.0;
+            Eigen::Affine3d A_nearest = transform_deque.front();
+            Eigen::Affine3d B_nearest = transform_deque.front();
             // Loop over transform_deque to find where the trajectory is nearest to P
             for (std::size_t i = 0; i < transform_deque.size(); i++)
             {
@@ -604,17 +637,15 @@ class TrajectoryNode : public rclcpp::Node
             // Find the relative translation from P to nearest_global
             Eigen::Affine3d nearest_relative = getRelativeTransform(P, nearest_global);
 
-            // Find the vector from P to a point forward of nearest_global by 1 second at the target velocity
-            Eigen::Affine3d forward;
             // Loop over the trajectory waypoints until a point far enough forward is found
             double dt = 1; // 1 second
             double velocity = (segment_index_ < velocity_vector_.size()) ? velocity_vector_[segment_index_] : 0.1;
             double target_displacement = (A_nearest.inverse() * B_nearest).translation().norm() * interpolation_param_nearest; // Include an offset to match the nearest point's interpolated displacement along the trajectory
             target_displacement += dt * velocity; // Add on the desired forward motion
             double displacement = 0; // Count cumulative displacement
-            double interpolation_param_forward;
-            Eigen::Affine3d A_forward;
-            Eigen::Affine3d B_forward;
+            double interpolation_param_forward = 0.0;
+            Eigen::Affine3d A_forward = B_nearest;
+            Eigen::Affine3d B_forward = B_nearest;
             for (std::size_t i = best_index; i < transform_deque.size(); i++)
             {
                 // Use loop to walk through the deque, trying every consecutive segment AB starting from A_nearest
@@ -665,7 +696,8 @@ class TrajectoryNode : public rclcpp::Node
             // Calculate relative translations
             Eigen::Vector3d ABt = Bt - At;
             Eigen::Vector3d APt = Pt - At;
-            double interpolation_param = APt.dot(ABt) / ABt.squaredNorm();
+            double denom = ABt.squaredNorm();
+            double interpolation_param = (denom > 1e-12) ? (APt.dot(ABt) / denom) : 0.0;
             // Clamp interpolation to the bounds of the line segment
             if (interpolation_param < 0)
             {
@@ -685,7 +717,7 @@ class TrajectoryNode : public rclcpp::Node
 
         Eigen::Affine3d getInterpolatedTransform(Eigen::Affine3d A, Eigen::Affine3d B, double interpolation_param)
         {
-            Eigen::Affine3d interp;
+            Eigen::Affine3d interp = Eigen::Affine3d::Identity();
             // Use translations for calculating the interpolated translation
             Eigen::Vector3d At(A.translation());
             Eigen::Vector3d Bt(B.translation());
@@ -699,7 +731,7 @@ class TrajectoryNode : public rclcpp::Node
 
         Eigen::Affine3d getRelativeTransform(Eigen::Affine3d A, Eigen::Affine3d B)
         {
-            Eigen::Affine3d R;
+            Eigen::Affine3d R = Eigen::Affine3d::Identity();
             // Use translations for calculating difference of translations
             Eigen::Vector3d At(A.translation());
             Eigen::Vector3d Bt(B.translation());
@@ -849,7 +881,7 @@ class TrajectoryNode : public rclcpp::Node
                 points.push_back(point_B);
                 
                 std::stringstream ss;
-                ss << (i - 1) << "=" << i;
+                ss << (i > 0 ? i - 1 : 0) << "=" << i;
                 std::string ns_name = ss.str(); // String name
                 if (ns_counts.find(ns_name) == ns_counts.end())
                     ns_counts[ns_name] = 0;

@@ -16,6 +16,13 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // ---------------------------------------------------------------------------
 
+// Standard Library Imports
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <mutex>
+#include <sstream>
+#include <thread>
 // ROS Imports
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp/executors.hpp>
@@ -62,6 +69,8 @@ public:
     // Interfaces
     std::shared_ptr<moveit::planning_interface::MoveGroupInterface> move_group_interface_;
     moveit::planning_interface::MoveGroupInterface::Plan plan_;
+    std::mutex execute_mutex_;
+    std::atomic<bool> goal_active_{false};
 
     // Action server
     rclcpp_action::Server<Action>::SharedPtr action_server_;
@@ -84,13 +93,13 @@ public:
         trajectory_controller_ = this->get_parameter("trajectory_controller").as_string();
         conflicting_controllers_ = {};
 
-        // Initialize controller service clients
+        // Initialize controller service clients (relative names respect PushRosNamespace)
         list_controllers_client_ = 
-            this->create_client<ListControllers>("/controller_manager/list_controllers");
+            this->create_client<ListControllers>("controller_manager/list_controllers");
         switch_controller_client_ = 
-            this->create_client<SwitchController>("/controller_manager/switch_controller");
+            this->create_client<SwitchController>("controller_manager/switch_controller");
         
-        // Initialize the move group interface so that planning can be conducted
+        // Lazily initialized in initialize() or on first goal so component loading works safely
         move_group_interface_ = nullptr;
         plan_ = moveit::planning_interface::MoveGroupInterface::Plan();
 
@@ -101,36 +110,48 @@ public:
             std::bind(&MoveToNamedTargetActionServer::handle_goal, this, _1, _2),
             std::bind(&MoveToNamedTargetActionServer::handle_cancel, this, _1),
             std::bind(&MoveToNamedTargetActionServer::handle_accepted, this, _1));
-        
-        RCLCPP_INFO(this->get_logger(), "Waiting for controller manager services");
-        list_controllers_client_->wait_for_service();
-        switch_controller_client_->wait_for_service();
-        RCLCPP_INFO(this->get_logger(), "Controller manager services found");
     }
 
     std::shared_ptr<rclcpp::Node> initialize()
     {
-        move_group_interface_ = std::make_shared<moveit::planning_interface::MoveGroupInterface>(shared_from_this(), arm_group_);
-        RCLCPP_INFO(this->get_logger(), "Move group interface initialized");
+        std::lock_guard<std::mutex> lock(execute_mutex_);
+        ensure_move_group_interface();
         return shared_from_this();
     }
 
 private:
+    bool ensure_move_group_interface()
+    {
+        if (!move_group_interface_)
+        {
+            move_group_interface_ = std::make_shared<moveit::planning_interface::MoveGroupInterface>(
+                shared_from_this(), arm_group_);
+            RCLCPP_INFO(this->get_logger(), "Move group interface initialized");
+        }
+        return static_cast<bool>(move_group_interface_);
+    }
+
     // Declare functions needed to switch controllers
     // Get the list of controllers from the controller manager
     std::vector<ControllerState> get_controllers_list()
     {
+        if (!list_controllers_client_->wait_for_service(std::chrono::seconds(2)))
+        {
+            RCLCPP_WARN(this->get_logger(), "list_controllers service unavailable");
+            return {};
+        }
         auto request = std::make_shared<ListControllers::Request>();
         auto result_future = list_controllers_client_->async_send_request(request);
-        while (rclcpp::ok())
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (rclcpp::ok() && std::chrono::steady_clock::now() < deadline)
         {
-            if (result_future.wait_for(std::chrono::milliseconds(100)) == std::future_status::ready) 
+            if (result_future.wait_for(std::chrono::milliseconds(50)) == std::future_status::ready) 
             {
-                break;
+                return result_future.get()->controller;
             }
         }
-        auto result = result_future.get();
-        return result->controller;
+        RCLCPP_WARN(this->get_logger(), "Timed out or shut down waiting for list_controllers");
+        return {};
     }
 
     // Switch controllers
@@ -138,6 +159,15 @@ private:
         std::vector<std::string> activate_controllers = {}, 
         std::vector<std::string> deactivate_controllers = {})
     {
+        if (activate_controllers.empty() && deactivate_controllers.empty())
+        {
+            return true;
+        }
+        if (!switch_controller_client_->wait_for_service(std::chrono::seconds(2)))
+        {
+            RCLCPP_WARN(this->get_logger(), "switch_controller service unavailable");
+            return false;
+        }
         auto request = std::make_shared<SwitchController::Request>();
         request->activate_controllers = activate_controllers;
         request->deactivate_controllers = deactivate_controllers;
@@ -145,36 +175,38 @@ private:
         request->activate_asap = true;
 
         std::stringstream activate_controllers_ss;
-        for (std::string controller_name : activate_controllers)
+        for (const std::string& controller_name : activate_controllers)
         {
             activate_controllers_ss << controller_name << ", ";
         }
         RCLCPP_INFO(this->get_logger(), "Activating controllers: {%s}", activate_controllers_ss.str().c_str());
         std::stringstream deactivate_controllers_ss;
-        for (std::string controller_name : deactivate_controllers)
+        for (const std::string& controller_name : deactivate_controllers)
         {
             deactivate_controllers_ss << " " << controller_name << ",";
         }
         RCLCPP_INFO(this->get_logger(), "Deactivating controllers: {%s}", deactivate_controllers_ss.str().c_str());
 
         auto result_future = switch_controller_client_->async_send_request(request);
-        while (rclcpp::ok())
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (rclcpp::ok() && std::chrono::steady_clock::now() < deadline)
         {
-            if (result_future.wait_for(std::chrono::milliseconds(100)) == std::future_status::ready) 
+            if (result_future.wait_for(std::chrono::milliseconds(50)) == std::future_status::ready) 
             {
-                break;
+                auto result = result_future.get();
+                if (result->ok)
+                {
+                    RCLCPP_INFO(this->get_logger(), "Switching controllers succeeded");
+                }
+                else
+                {
+                    RCLCPP_WARN(this->get_logger(), "Switching controllers failed");
+                }
+                return result->ok;
             }
         }
-        auto result = result_future.get();
-        if (result->ok)
-        {
-            RCLCPP_INFO(this->get_logger(), "Switching controllers succeeded");
-        }
-        else
-        {
-            RCLCPP_INFO(this->get_logger(), "Switching controllers failed");
-        }
-        return result->ok;
+        RCLCPP_WARN(this->get_logger(), "Timed out or shut down waiting for switch_controller");
+        return false;
     }
 
     // Get a ControllerState message by name from a list of ControllerState messages
@@ -203,7 +235,7 @@ private:
         return names;
     }
 
-    // Get controllers which claim interfaces required by the named controller
+    // Get active controllers (excluding controller_name) which claim required interfaces
     std::vector<ControllerState> get_conflicting_controllers(
         std::vector<ControllerState> controllers_list,
         std::string controller_name)
@@ -211,10 +243,14 @@ private:
         ControllerState target_controller = get_controller(controllers_list, controller_name);
         std::vector<std::string> required_command_interfaces = target_controller.required_command_interfaces;
         std::vector<ControllerState> conflicting_controllers = {};
-        for (ControllerState controller : controllers_list)
+        for (const ControllerState& controller : controllers_list)
         {
-            std::vector<std::string> claimed_interfaces = controller.claimed_interfaces;
-            for (std::string command_interface : required_command_interfaces)
+            if (controller.name == controller_name || controller.state != "active")
+            {
+                continue;
+            }
+            const std::vector<std::string>& claimed_interfaces = controller.claimed_interfaces;
+            for (const std::string& command_interface : required_command_interfaces)
             {
                 if (std::find(
                     claimed_interfaces.begin(), 
@@ -230,20 +266,33 @@ private:
         return conflicting_controllers;
     }
 
-    // Swap to trajectory controller, deactivating other controllers as needed
+    // Swap to trajectory controller, deactivating conflicting active controllers as needed
     bool to_trajectory_controller()
     {
         auto controllers_list = get_controllers_list();
+        if (controllers_list.empty())
+        {
+            return false;
+        }
+        auto target_ctrl = get_controller(controllers_list, trajectory_controller_);
         auto conflicting_controllers_list = get_conflicting_controllers(controllers_list, trajectory_controller_);
         conflicting_controllers_ = get_controller_names(conflicting_controllers_list);
-        std::vector<std::string> trajectory_controllers = {trajectory_controller_}; // Need vector type as input
-        return switch_controller(trajectory_controllers, conflicting_controllers_);
+        std::vector<std::string> activate_controllers;
+        if (target_ctrl.state != "active")
+        {
+            activate_controllers.push_back(trajectory_controller_);
+        }
+        return switch_controller(activate_controllers, conflicting_controllers_);
     }
 
-    // Swap from trajectory controller, reactivating other controllers as needed
+    // Swap from trajectory controller, reactivating previously active controllers
     bool from_trajectory_controller()
     {
-        std::vector<std::string> trajectory_controllers = {trajectory_controller_}; // Need vector type as input
+        if (conflicting_controllers_.empty())
+        {
+            return true;
+        }
+        std::vector<std::string> trajectory_controllers = {trajectory_controller_};
         return switch_controller(conflicting_controllers_, trajectory_controllers);
     }
 
@@ -255,6 +304,11 @@ private:
     {
         RCLCPP_INFO(this->get_logger(), "Received goal request with target_name %s", goal->target_name.c_str());
         (void)uuid;
+        if (goal_active_.load())
+        {
+            RCLCPP_WARN(this->get_logger(), "Rejecting goal '%s': another goal is already active", goal->target_name.c_str());
+            return rclcpp_action::GoalResponse::REJECT;
+        }
         return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
     };
 
@@ -264,6 +318,10 @@ private:
     {
         RCLCPP_INFO(this->get_logger(), "Received request to cancel goal");
         (void)goal_handle;
+        if (move_group_interface_)
+        {
+            move_group_interface_->stop();
+        }
         return rclcpp_action::CancelResponse::ACCEPT;
     };
 
@@ -272,36 +330,68 @@ private:
         const std::shared_ptr<GoalHandle> goal_handle)
     {
         using namespace std::placeholders;
+        goal_active_.store(true);
         // this needs to return quickly to avoid blocking the executor, so spin up a new thread
         std::thread{std::bind(&MoveToNamedTargetActionServer::execute, this, _1), goal_handle}.detach();
     };
 
     // Execute action
     void execute(const std::shared_ptr<GoalHandle> goal_handle) {
+        std::lock_guard<std::mutex> lock(execute_mutex_);
+        struct ActiveGuard {
+            std::atomic<bool>& flag;
+            ~ActiveGuard() { flag.store(false); }
+        } active_guard{goal_active_};
+
         RCLCPP_INFO(this->get_logger(), "Move to named target initiated");
         const auto goal = goal_handle->get_goal();
         auto feedback = std::make_shared<Action::Feedback>();
         auto & error_code = feedback->error_code;
         auto result = std::make_shared<Action::Result>();
+        error_code.val = moveit_msgs::msg::MoveItErrorCodes::FAILURE;
 
-        // Swap to trajectory controller
-        to_trajectory_controller();
+        ensure_move_group_interface();
 
-        // Set plan to go from current state to named target state
-        std::vector<std::string> trajectory_controllers = {trajectory_controller_}; // Need vector type as input
-        move_group_interface_->setStartStateToCurrentState();
-        move_group_interface_->setNamedTarget(goal->target_name);
-
-        // Move and update feedback response
-        error_code = move_group_interface_->plan(plan_);
-        if (error_code.val == moveit_msgs::msg::MoveItErrorCodes::SUCCESS)
+        if (!to_trajectory_controller())
         {
-            error_code = move_group_interface_->execute(plan_, trajectory_controllers);
+            RCLCPP_ERROR(this->get_logger(), "Failed to switch to trajectory controller '%s'", trajectory_controller_.c_str());
+            if (rclcpp::ok())
+            {
+                result->error_code = error_code;
+                goal_handle->abort(result);
+            }
+            return;
+        }
+
+        bool canceled = false;
+        if (goal_handle->is_canceling())
+        {
+            canceled = true;
         }
         else
         {
-            RCLCPP_WARN(this->get_logger(), "Planning to '%s' failed (error_code=%d); skipping execution",
-                        goal->target_name.c_str(), error_code.val);
+            std::vector<std::string> trajectory_controllers = {trajectory_controller_};
+            move_group_interface_->setStartStateToCurrentState();
+            move_group_interface_->setNamedTarget(goal->target_name);
+
+            error_code = move_group_interface_->plan(plan_);
+            if (goal_handle->is_canceling())
+            {
+                canceled = true;
+            }
+            else if (error_code.val == moveit_msgs::msg::MoveItErrorCodes::SUCCESS)
+            {
+                error_code = move_group_interface_->execute(plan_, trajectory_controllers);
+                if (goal_handle->is_canceling())
+                {
+                    canceled = true;
+                }
+            }
+            else
+            {
+                RCLCPP_WARN(this->get_logger(), "Planning to '%s' failed (error_code=%d); skipping execution",
+                            goal->target_name.c_str(), error_code.val);
+            }
         }
 
         // Swap back from trajectory controller
@@ -313,7 +403,12 @@ private:
         // Publish result
         if (rclcpp::ok()) {
             result->error_code = error_code;
-            if (error_code.val == moveit_msgs::msg::MoveItErrorCodes::SUCCESS)
+            if (canceled)
+            {
+                goal_handle->canceled(result);
+                RCLCPP_INFO(this->get_logger(), "Move to named target canceled");
+            }
+            else if (error_code.val == moveit_msgs::msg::MoveItErrorCodes::SUCCESS)
             {
                 goal_handle->succeed(result);
                 RCLCPP_INFO(this->get_logger(), "Move to named target succeeded");

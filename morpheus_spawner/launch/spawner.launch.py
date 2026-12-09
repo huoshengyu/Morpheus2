@@ -17,11 +17,11 @@
 # ---------------------------------------------------------------------------
 
 
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-from ament_index_python.packages import get_package_share_directory
 
 
 def generate_launch_description():
@@ -29,7 +29,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             name='mesh_path',
             default_value=get_package_share_directory(
-                'morpheus_description') + '/meshes/components/collision/dragon_simple.obj'
+                'morpheus_description') + '/meshes/collision/dragon_simple.obj'
         ),
         DeclareLaunchArgument(
             name='world_pose',

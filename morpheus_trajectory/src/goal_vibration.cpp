@@ -43,8 +43,8 @@ public:
   {
     this->declare_parameter("serial_port", std::string("/dev/arduino"));
     this->declare_parameter("mock_mode", false);
-    this->declare_parameter("distance_topic", std::string("/vx300s/trajectory/goal/distance"));
-    this->declare_parameter("vector_topic", std::string("/vx300s/trajectory/goal/vector"));
+    this->declare_parameter("distance_topic", std::string("trajectory/goal/distance"));
+    this->declare_parameter("vector_topic", std::string("trajectory/goal/vector"));
 
     port_name_ = this->get_parameter("serial_port").as_string();
     mock_mode_ = this->get_parameter("mock_mode").as_bool();
@@ -88,7 +88,13 @@ public:
   {
     if (serial_fd_ >= 0)
     {
+      if (prev_active_)
+      {
+        std::string stop_msg = makeActMsg(false);
+        robustWrite(stop_msg.c_str(), stop_msg.size());
+      }
       close(serial_fd_);
+      serial_fd_ = -1;
     }
   }
 
