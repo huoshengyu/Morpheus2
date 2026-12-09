@@ -168,5 +168,6 @@ gello_software/arena.xml
 .vscode/
 
 # Data recordings
+/data/
 *.csv
 *.bag

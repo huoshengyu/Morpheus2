@@ -261,10 +261,6 @@ def launch_setup(context):
 
     # 6. Data Recording (if requested)
     if data:
-        recorded_topics_str = (
-            f"['/{robot_name}/joint_states', '/{robot_name}/joy', "
-            f"'/{robot_name}/collision/torques', '/{robot_name}/ee_pose']"
-        )
         data_node = IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 PathJoinSubstitution([
@@ -273,7 +269,10 @@ def launch_setup(context):
                     'data.launch.py',
                 ])
             ),
-            launch_arguments={'recorded_topics': recorded_topics_str}.items(),
+            launch_arguments={
+                'namespace': robot_name,
+                'recorded_topics': "['joint_states', 'joy', 'collision/torques', 'ee_pose']",
+            }.items(),
         )
         control_nodes.append(data_node)
 

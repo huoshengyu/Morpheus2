@@ -233,19 +233,18 @@ def launch_setup(context):
             ])
         )
 
-    # 6. Data Recording (if requested; kept in global namespace for /UCDsession topics)
+    # 6. Data Recording (if requested)
     if data:
-        recorded_topics_str = (
-            f"['/{ur_type_str}/joint_states', '/{ur_type_str}/joy', "
-            f"'/{ur_type_str}/collision/torques', '/{ur_type_str}/ee_pose']"
-        )
         data_node = IncludeLaunchDescription(
             launch_description_source=PythonLaunchDescriptionSource(
                 PathJoinSubstitution(
                     [FindPackageShare("morpheus_data"), "launch", "data.launch.py"]
                 )
             ),
-            launch_arguments={"recorded_topics": recorded_topics_str}.items(),
+            launch_arguments={
+                "namespace": ur_type,
+                "recorded_topics": "['joint_states', 'joy', 'collision/torques', 'ee_pose']",
+            }.items(),
         )
         nodes_to_start.append(data_node)
 

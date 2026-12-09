@@ -28,42 +28,44 @@ class SessionManager(Node):
     ROS2 Experimental Session Manager
     Publishes session identifiers and recording trigger topics for data logging.
     """
-    def __init__(self):
-        super().__init__('session_manager')
+    def __init__(self, node_name='session_manager'):
+        super().__init__(node_name)
 
         self.declare_parameter('subject_id', 'subject_01')
         self.declare_parameter('task_name', 'teleoperation')
         self.declare_parameter('trial', 1)
         self.declare_parameter('auto_start', True)
-        self.declare_parameter('basename_topic', '/UCDsession/csv_basename')
+        self.declare_parameter('basename_topic', 'session/basename')
+        self.declare_parameter('recording_topic', 'session/recording')
 
         self.subject_id = self.get_parameter('subject_id').value
         self.task_name = self.get_parameter('task_name').value
         self.trial = self.get_parameter('trial').value
         self.auto_start = self.get_parameter('auto_start').value
         basename_topic = self.get_parameter('basename_topic').value
+        recording_topic = self.get_parameter('recording_topic').value
 
-        # Publishers
+        # Publishers (relative topics resolve within node namespace by default)
         self.basename_pub = self.create_publisher(String, basename_topic, 10)
-        self.alias_pub = self.create_publisher(String, '/session/basename', 10)
-        self.recording_pub = self.create_publisher(Bool, '/session/recording', 10)
+        self.recording_pub = self.create_publisher(Bool, recording_topic, 10)
 
         # Periodic status publication (1 Hz)
         self.timer = self.create_timer(1.0, self.publish_status)
-        self.timestamp = datetime.datetime.now().strftime("%Y%m%d")
+        self.timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
 
         self.get_logger().info(
             f"SessionManager initialized: ID={self.subject_id}, Date={self.timestamp}, Task={self.task_name}, Trial={self.trial}"
         )
 
     def get_basename(self) -> str:
-        return f"{self.subject_id}_{self.timestamp}_{self.task_name}_trial{self.trial}"
+        ns = self.get_namespace().strip('/').replace('/', '_')
+        prefix = f"{ns}_" if ns else ""
+        return f"{prefix}{self.subject_id}_{self.timestamp}_{self.task_name}_trial{self.trial}"
 
     def publish_status(self):
         basename_msg = String()
         basename_msg.data = self.get_basename()
         self.basename_pub.publish(basename_msg)
-        self.alias_pub.publish(basename_msg)
 
         rec_msg = Bool()
         rec_msg.data = self.auto_start

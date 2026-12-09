@@ -18,6 +18,7 @@
 # ---------------------------------------------------------------------------
 
 import csv
+import datetime
 import os
 import signal
 import subprocess
@@ -46,7 +47,8 @@ class DataRecorder(Node):
         # Base configuration parameters (prefer /root/ros2_ws/data inside Docker, else ~/morpheus_data)
         default_base_dir = '/root/ros2_ws/data' if os.path.isdir('/root/ros2_ws') else os.path.expanduser('~/morpheus_data')
         self.declare_parameter('base_dir', default_base_dir)
-        self.declare_parameter('basename_topic', '/UCDsession/csv_basename')
+        self.declare_parameter('basename_topic', 'session/basename')
+        self.declare_parameter('recording_topic', 'session/recording')
         self.declare_parameter('log_rate_hz', 20.0)
         self.declare_parameter('append', False)
         self.declare_parameter('flush_each_row', False)
@@ -54,12 +56,13 @@ class DataRecorder(Node):
         self.declare_parameter('record_bag', False)
         self.declare_parameter('record_all_topics', False)
 
-        # Customizable list of recorded ROS topics
-        default_topics = ['/joint_states', '/joy', 'collision/torques', 'ee_pose']
+        # Customizable list of recorded ROS topics (relative by default for namespace support)
+        default_topics = ['joint_states', 'joy', 'collision/torques', 'ee_pose']
         self.declare_parameter('recorded_topics', default_topics)
 
         self.base_dir = self.get_parameter('base_dir').value
         basename_topic = self.get_parameter('basename_topic').value
+        recording_topic = self.get_parameter('recording_topic').value
         log_rate_hz = self.get_parameter('log_rate_hz').value
         self.append = self.get_parameter('append').value
         self.flush_each_row = self.get_parameter('flush_each_row').value
@@ -96,6 +99,8 @@ class DataRecorder(Node):
 
         self.start_time = self.get_clock().now()
         self.current_basename = None
+        self.resolved_basename = None
+        self._resolved_for = None
         self.is_recording = True
         self.csv_file = None
         self.csv_writer = None
@@ -112,7 +117,7 @@ class DataRecorder(Node):
             String, basename_topic, self.basename_callback, 10
         )
         self.rec_sub = self.create_subscription(
-            Bool, '/session/recording', self.recording_callback, 10
+            Bool, recording_topic, self.recording_callback, 10
         )
 
         # Dynamic subscriptions for recorded topics
@@ -126,26 +131,49 @@ class DataRecorder(Node):
             f"{node_name} initialized. Logging mode: [CSV={self.record_csv}, Bag={self.record_bag}, AllTopics={self.record_all_topics}]. Target dir: {self.base_dir}"
         )
 
+    def _resolve_topic(self, topic: str) -> str:
+        """Resolve a relative, private, or remapped topic name against this node's namespace."""
+        clean = topic.strip()
+        if not clean:
+            return ''
+        if hasattr(self, 'resolve_topic_name'):
+            try:
+                return self.resolve_topic_name(clean)
+            except Exception:
+                pass
+        if clean.startswith('~/'):
+            ns = self.get_namespace().rstrip('/')
+            sub = clean[2:]
+            return f'{ns}/{self.get_name()}/{sub}' if ns else f'/{self.get_name()}/{sub}'
+        if not clean.startswith('/'):
+            ns = self.get_namespace().rstrip('/')
+            return f'{ns}/{clean}' if ns else f'/{clean}'
+        return clean
+
     def _discover_all_graph_topics(self):
         """Query ROS graph and append discovered active topics."""
         topic_types = self.get_topic_names_and_types()
         with self.lock:
+            resolved_existing = {self._resolve_topic(t) for t in self.recorded_topics if t.strip()}
             for topic_name, type_list in topic_types:
                 if not type_list:
                     continue
                 # Skip internal daemon/parameter topics
                 if topic_name in ['/parameter_events', '/rosout']:
                     continue
-                if topic_name not in self.recorded_topics:
+                if topic_name not in self.recorded_topics and topic_name not in resolved_existing:
                     self.recorded_topics.append(topic_name)
+                    resolved_existing.add(topic_name)
                     if topic_name not in self.data_cache:
                         self.data_cache[topic_name] = None
 
     def _get_msg_type_for_topic(self, topic: str):
-        # 1. Query topic types from graph
+        # 1. Query topic types from graph using resolved topic name
+        resolved_topic = self._resolve_topic(topic)
         topic_types = dict(self.get_topic_names_and_types())
-        if topic in topic_types and topic_types[topic]:
-            type_str = topic_types[topic][0]
+        matched_types = topic_types.get(resolved_topic) or topic_types.get(topic)
+        if matched_types:
+            type_str = matched_types[0]
             try:
                 msg_cls = get_message(type_str)
                 if msg_cls is not None:
@@ -231,8 +259,8 @@ class DataRecorder(Node):
                 if self.csv_file:
                     self.csv_file.close()
 
-                safe_name = os.path.basename(self.current_basename or 'session_log').replace('..', '_')
-                csv_path = os.path.join(self.base_dir, f"{safe_name}.csv")
+                resolved_name = self._get_resolved_basename()
+                csv_path = os.path.join(self.base_dir, f"{resolved_name}.csv")
                 file_exists = os.path.isfile(csv_path)
                 mode = 'a' if self.append and file_exists else 'w'
                 self.csv_file = open(csv_path, mode=mode, newline='')
@@ -250,6 +278,31 @@ class DataRecorder(Node):
         # Start rosbag2 recording if requested
         if self.record_bag:
             self._start_bag_recording()
+
+    def _default_fallback_basename(self) -> str:
+        ns = self.get_namespace().strip('/').replace('/', '_')
+        prefix = f"{ns}_" if ns else ""
+        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        return f"{prefix}session_log_{ts}"
+
+    def _get_resolved_basename(self) -> str:
+        requested = self.current_basename or self._default_fallback_basename()
+        safe_name = os.path.basename(requested).replace('..', '_')
+        if self.resolved_basename is not None and self._resolved_for == safe_name:
+            return self.resolved_basename
+
+        candidate = safe_name
+        if not self.append:
+            suffix = 1
+            while (
+                os.path.exists(os.path.join(self.base_dir, f"{candidate}.csv"))
+                or os.path.exists(os.path.join(self.base_dir, f"{candidate}_bag"))
+            ):
+                candidate = f"{safe_name}_{suffix}"
+                suffix += 1
+        self._resolved_for = safe_name
+        self.resolved_basename = candidate
+        return candidate
 
     def _stop_bag_recording(self):
         if self.bag_process:
@@ -270,23 +323,22 @@ class DataRecorder(Node):
 
         self._stop_bag_recording()
 
-        safe_name = os.path.basename(self.current_basename or 'session_log').replace('..', '_')
-        bag_path = os.path.join(self.base_dir, f"{safe_name}_bag")
-        suffix = 1
-        while os.path.exists(bag_path):
-            bag_path = os.path.join(self.base_dir, f"{safe_name}_bag_{suffix}")
-            suffix += 1
+        resolved_name = self._get_resolved_basename()
+        bag_path = os.path.join(self.base_dir, f"{resolved_name}_bag")
         if self.record_all_topics:
             cmd = ['ros2', 'bag', 'record', '-a', '-o', bag_path]
             self.get_logger().info(f"Started rosbag2 recording (all topics: -a) to {bag_path}")
         else:
+            with self.lock:
+                configured_topics = list(self.recorded_topics)
             topics_to_bag = []
-            for t in self.recorded_topics:
-                t_clean = t.strip()
-                if t_clean and t_clean not in topics_to_bag:
-                    if not t_clean.startswith('/') and not t_clean.startswith('~'):
-                        t_clean = '/' + t_clean
-                    topics_to_bag.append(t_clean)
+            for t in configured_topics:
+                resolved = self._resolve_topic(t)
+                if resolved and resolved not in topics_to_bag:
+                    topics_to_bag.append(resolved)
+            if not topics_to_bag:
+                self.get_logger().warn("No valid topics configured for rosbag2 recording; skipping bag start.")
+                return
             cmd = ['ros2', 'bag', 'record', '-o', bag_path, '--topics'] + topics_to_bag
             self.get_logger().info(f"Started rosbag2 recording ({len(topics_to_bag)} topics: {topics_to_bag}) to {bag_path}")
 
@@ -309,6 +361,8 @@ class DataRecorder(Node):
         new_name = os.path.basename(msg.data.strip()).replace('..', '_')
         if new_name and new_name != self.current_basename:
             self.current_basename = new_name
+            self.resolved_basename = None
+            self._resolved_for = None
             self.init_csv_file()
 
     def recording_callback(self, msg: Bool):
@@ -360,7 +414,7 @@ class DataRecorder(Node):
         if self.current_basename is None:
             if (self.get_clock().now() - self.start_time).nanoseconds * 1e-9 < 2.5:
                 return
-            self.current_basename = "session_log"
+            self.current_basename = self._default_fallback_basename()
 
         if self.record_bag and self.bag_process is None:
             self._start_bag_recording()
@@ -378,7 +432,9 @@ class DataRecorder(Node):
         row = [f"{now:.4f}"]
 
         # Formatted data for each configured topic
-        for topic in self.recorded_topics:
+        with self.lock:
+            topics_snapshot = list(self.recorded_topics)
+        for topic in topics_snapshot:
             msg = self.data_cache.get(topic)
             row.append(self._format_msg_for_csv(msg))
 

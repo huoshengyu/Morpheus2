@@ -26,6 +26,11 @@ from launch_ros.parameter_descriptions import ParameterValue
 def generate_launch_description():
     declared_arguments = [
         DeclareLaunchArgument(
+            'namespace',
+            default_value='',
+            description='ROS namespace for morpheus_data nodes',
+        ),
+        DeclareLaunchArgument(
             'base_dir',
             default_value='/root/ros2_ws/data',
             description='Target directory for CSV and rosbag2 output',
@@ -52,8 +57,18 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'recorded_topics',
-            default_value="['/joint_states', '/joy', 'collision/torques', 'ee_pose']",
+            default_value="['joint_states', 'joy', 'collision/torques', 'ee_pose']",
             description='List of topic names to record to CSV and rosbag2',
+        ),
+        DeclareLaunchArgument(
+            'basename_topic',
+            default_value='session/basename',
+            description='Topic carrying session output file basename',
+        ),
+        DeclareLaunchArgument(
+            'recording_topic',
+            default_value='session/recording',
+            description='Topic toggling active data recording',
         ),
         DeclareLaunchArgument(
             'subject_id',
@@ -76,6 +91,7 @@ def generate_launch_description():
         package='morpheus_data',
         executable='session_manager.py',
         name='session_manager',
+        namespace=LaunchConfiguration('namespace'),
         output='screen',
         parameters=[
             {
@@ -83,7 +99,12 @@ def generate_launch_description():
                 'task_name': ParameterValue(LaunchConfiguration('task_name'), value_type=str),
                 'trial': LaunchConfiguration('trial'),
                 'auto_start': True,
-                'basename_topic': '/UCDsession/csv_basename',
+                'basename_topic': ParameterValue(
+                    LaunchConfiguration('basename_topic'), value_type=str
+                ),
+                'recording_topic': ParameterValue(
+                    LaunchConfiguration('recording_topic'), value_type=str
+                ),
             }
         ],
     )
@@ -92,6 +113,7 @@ def generate_launch_description():
         package='morpheus_data',
         executable='data_recorder.py',
         name='data_recorder',
+        namespace=LaunchConfiguration('namespace'),
         output='screen',
         parameters=[
             {
@@ -101,7 +123,12 @@ def generate_launch_description():
                 'record_bag': LaunchConfiguration('record_bag'),
                 'record_all_topics': LaunchConfiguration('record_all_topics'),
                 'recorded_topics': LaunchConfiguration('recorded_topics'),
-                'basename_topic': '/UCDsession/csv_basename',
+                'basename_topic': ParameterValue(
+                    LaunchConfiguration('basename_topic'), value_type=str
+                ),
+                'recording_topic': ParameterValue(
+                    LaunchConfiguration('recording_topic'), value_type=str
+                ),
             }
         ],
     )

@@ -19,6 +19,7 @@
 import csv
 import importlib.util
 import os
+import re
 import tempfile
 
 import pytest
@@ -90,7 +91,124 @@ def test_session_manager_basename():
     mgr = session_manager_mod.SessionManager()
     try:
         name = mgr.get_basename()
-        assert name.startswith('subject_01_')
-        assert name.endswith('_teleoperation_trial1')
+        assert re.match(r'^subject_01_\d{8}_\d{6}_teleoperation_trial1$', name)
     finally:
         mgr.destroy_node()
+
+
+def test_data_recorder_avoids_filename_collisions():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        node = data_recorder_mod.DataRecorder(node_name='test_collision_node')
+        try:
+            node.base_dir = tmpdir
+            node.record_csv = True
+            node.record_bag = False
+            node.append = False
+
+            node.current_basename = 'dup_trial'
+            node.init_csv_file()
+            first_path = os.path.join(tmpdir, 'dup_trial.csv')
+            assert os.path.isfile(first_path)
+            node.csv_file.close()
+            node.csv_file = None
+            node.csv_writer = None
+
+            # Simulate a second session with the same logical basename
+            node.resolved_basename = None
+            node._resolved_for = None
+            node.init_csv_file()
+            second_path = os.path.join(tmpdir, 'dup_trial_1.csv')
+            assert os.path.isfile(second_path)
+
+            # Repeating basename_callback with the same logical basename must not roll again
+            node.basename_callback(data_recorder_mod.String(data='dup_trial'))
+            assert not os.path.isfile(os.path.join(tmpdir, 'dup_trial_2.csv'))
+        finally:
+            node.destroy_node()
+
+
+def test_data_recorder_and_session_manager_namespace_resolution():
+    orig_node_init = rclpy.node.Node.__init__
+    orig_popen = data_recorder_mod.subprocess.Popen
+
+    def _ns_node_init(self, node_name, **kwargs):
+        kwargs['namespace'] = '/ur5e'
+        return orig_node_init(self, node_name, **kwargs)
+
+    captured_cmds = []
+
+    class _DummyPopen:
+        pid = 999999
+
+        def __init__(self, cmd, **kwargs):
+            captured_cmds.append(list(cmd))
+
+        def poll(self):
+            return None
+
+        def wait(self, timeout=None):
+            return 0
+
+        def terminate(self):
+            pass
+
+    rclpy.node.Node.__init__ = _ns_node_init
+    dr = None
+    sm = None
+    try:
+        sm = session_manager_mod.SessionManager()
+        dr = data_recorder_mod.DataRecorder()
+
+        assert sm.get_namespace() == '/ur5e'
+        assert sm.basename_pub.topic_name == '/ur5e/session/basename'
+        assert sm.recording_pub.topic_name == '/ur5e/session/recording'
+        assert re.match(r'^ur5e_subject_01_\d{8}_\d{6}_teleoperation_trial1$', sm.get_basename())
+
+        assert dr.get_namespace() == '/ur5e'
+        assert dr.basename_sub.topic_name == '/ur5e/session/basename'
+        assert dr.rec_sub.topic_name == '/ur5e/session/recording'
+        assert dr.recorded_topics == ['joint_states', 'joy', 'collision/torques', 'ee_pose']
+        assert dr._resolve_topic('joint_states') == '/ur5e/joint_states'
+        assert dr._resolve_topic('collision/torques') == '/ur5e/collision/torques'
+        assert dr._resolve_topic('/global_topic') == '/global_topic'
+        assert dr._resolve_topic('~/priv') == '/ur5e/data_recorder/priv'
+
+        sub_topics = {s.topic_name for s in dr.subs}
+        assert '/ur5e/joint_states' in sub_topics
+        assert '/ur5e/joy' in sub_topics
+        assert '/ur5e/collision/torques' in sub_topics
+        assert '/ur5e/ee_pose' in sub_topics
+
+        # Verify _discover_all_graph_topics avoids duplicating resolved relative topics
+        dr.get_topic_names_and_types = lambda: [
+            ('/ur5e/joint_states', ['sensor_msgs/msg/JointState']),
+            ('/ur5e/extra_topic', ['std_msgs/msg/String']),
+            ('/parameter_events', ['rcl_interfaces/msg/ParameterEvent']),
+        ]
+        dr._discover_all_graph_topics()
+        assert dr.recorded_topics.count('/ur5e/joint_states') == 0
+        assert dr.recorded_topics.count('joint_states') == 1
+        assert '/ur5e/extra_topic' in dr.recorded_topics
+
+        # Verify _start_bag_recording resolves relative topics against the node namespace
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dr.base_dir = tmpdir
+            dr.current_basename = 'ns_trial'
+            dr.record_bag = True
+            dr.record_all_topics = False
+            data_recorder_mod.subprocess.Popen = _DummyPopen
+            dr._start_bag_recording()
+            assert len(captured_cmds) == 1
+            topics_idx = captured_cmds[0].index('--topics')
+            bag_topics = captured_cmds[0][topics_idx + 1:]
+            assert '/ur5e/joint_states' in bag_topics
+            assert '/ur5e/collision/torques' in bag_topics
+            assert '/joint_states' not in bag_topics
+            dr.bag_process = None
+    finally:
+        rclpy.node.Node.__init__ = orig_node_init
+        data_recorder_mod.subprocess.Popen = orig_popen
+        if dr is not None:
+            dr.destroy_node()
+        if sm is not None:
+            sm.destroy_node()

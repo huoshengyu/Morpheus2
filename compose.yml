@@ -31,6 +31,7 @@ services:
 
     volumes:
       - .:/root/ros2_ws/src
+      - ${MORPHEUS_DATA_DIR:-./data}:/root/ros2_ws/data
 
     # Compose GPU reservation; configure NVIDIA GPU support on the host.
     deploy:
