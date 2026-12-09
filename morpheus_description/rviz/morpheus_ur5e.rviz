@@ -51,7 +51,7 @@ Visualization Manager:
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Reliable
-        Value: /robot_description
+        Value: robot_description
       Enabled: true
       Links:
         All Links Enabled: true
@@ -59,11 +59,6 @@ Visualization Manager:
         Expand Link Details: false
         Expand Tree: false
         Link Tree Style: Links in Alphabetic Order
-        PMA3:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
         base:
           Alpha: 1
           Show Axes: false
@@ -127,25 +122,6 @@ Visualization Manager:
           Show Axes: false
           Show Trail: false
           Value: true
-        dragon_capsule:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        dragon_solar:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        dragon_trunk:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        finger_width_mock_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
         flange:
           Alpha: 1
           Show Axes: false
@@ -159,54 +135,47 @@ Visualization Manager:
           Alpha: 1
           Show Axes: false
           Show Trail: false
-        gripper_tcp:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-        left_finger_tip:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-        left_inner_finger:
+        robotiq_85_base_link:
           Alpha: 1
           Show Axes: false
           Show Trail: false
           Value: true
-        left_inner_knuckle:
+        robotiq_85_left_finger_link:
           Alpha: 1
           Show Axes: false
           Show Trail: false
           Value: true
-        left_outer_knuckle:
+        robotiq_85_left_finger_tip_link:
           Alpha: 1
           Show Axes: false
           Show Trail: false
           Value: true
-        node2:
+        robotiq_85_left_inner_knuckle_link:
           Alpha: 1
           Show Axes: false
           Show Trail: false
           Value: true
-        onrobot_base_link:
+        robotiq_85_left_knuckle_link:
           Alpha: 1
           Show Axes: false
           Show Trail: false
           Value: true
-        right_finger_tip:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-        right_inner_finger:
+        robotiq_85_right_finger_link:
           Alpha: 1
           Show Axes: false
           Show Trail: false
           Value: true
-        right_inner_knuckle:
+        robotiq_85_right_finger_tip_link:
           Alpha: 1
           Show Axes: false
           Show Trail: false
           Value: true
-        right_outer_knuckle:
+        robotiq_85_right_inner_knuckle_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        robotiq_85_right_knuckle_link:
           Alpha: 1
           Show Axes: false
           Show Trail: false
@@ -344,5 +313,5 @@ Window Geometry:
   Views:
     collapsed: false
   Width: 1427
-  X: 0
-  Y: 0
+  X: -32
+  Y: -32
