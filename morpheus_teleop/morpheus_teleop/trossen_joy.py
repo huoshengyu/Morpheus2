@@ -18,14 +18,12 @@
 # ---------------------------------------------------------------------------
 
 # General Packages
+import geometry_msgs.msg
 import numpy as np
 import quaternion
-from scipy.spatial.transform import Rotation as R
-
 # ROS Packages
 import rclpy
 from rclpy.node import Node
-import geometry_msgs.msg
 import sensor_msgs.msg
 
 # Interbotix/Trossen Packages
@@ -36,10 +34,8 @@ except (ImportError, ModuleNotFoundError):
 
 
 class TrossenJoy(Node):
-    """
-    Passes pose commands to the Trossen robot arm 
-    as end-effector trajectory commands
-    """
+    """Pass pose commands to the Trossen robot arm as end-effector trajectory commands."""
+
     def __init__(self):
         super().__init__('trossen_joy')
 
@@ -49,18 +45,26 @@ class TrossenJoy(Node):
         self.pose_topic = self.declare_parameter('pose_topic', 'target_frame').value
         self.wrench_topic = self.declare_parameter('wrench_topic', 'target_wrench').value
         self.arm_topic = self.declare_parameter('arm_topic', 'arm_controller/command').value
-        self.gripper_topic = self.declare_parameter('gripper_topic', 'gripper_controller/command').value
+        self.gripper_topic = self.declare_parameter(
+            'gripper_topic', 'gripper_controller/command'
+        ).value
         robot_model = self.declare_parameter('robot_model', 'vx300s').value
 
         # Initialize Trossen robot with gripper
         if InterbotixManipulatorXS is not None:
             try:
-                self.robot = InterbotixManipulatorXS(robot_model, "arm", "gripper", init_node=False)
+                self.robot = InterbotixManipulatorXS(
+                    robot_model, 'arm', 'gripper', init_node=False
+                )
             except Exception as e:
-                self.get_logger().warn(f"Failed to initialize InterbotixManipulatorXS: {e}. Continuing in mock mode.")
+                self.get_logger().warn(
+                    f'Failed to initialize InterbotixManipulatorXS: {e}. Continuing in mock mode.'
+                )
                 self.robot = None
         else:
-            self.get_logger().info("InterbotixManipulatorXS module not found. Continuing in mock mode.")
+            self.get_logger().info(
+                'InterbotixManipulatorXS module not found. Continuing in mock mode.'
+            )
             self.robot = None
 
         # Create subscriber to receive pose commands
@@ -94,11 +98,11 @@ class TrossenJoy(Node):
         rotation_matrix = quaternion.as_rotation_matrix(quat)
         augmented_matrix = np.concatenate((rotation_matrix, translation_vector), axis=1)
         transformation_matrix = np.concatenate((augmented_matrix, [[0, 0, 0, 1]]), axis=0)
-        
+
         try:
             self.robot.arm.set_ee_pose_matrix(transformation_matrix)
         except Exception as e:
-            self.get_logger().debug(f"Error setting ee pose: {e}")
+            self.get_logger().debug(f'Error setting ee pose: {e}')
 
     def command_grip(self, grip):
         if self.robot is None or grip is None:
@@ -109,7 +113,7 @@ class TrossenJoy(Node):
             elif grip == 0:
                 self.robot.gripper.open()
         except Exception as e:
-            self.get_logger().debug(f"Error commanding gripper: {e}")
+            self.get_logger().debug(f'Error commanding gripper: {e}')
 
     def loop_once(self):
         self.command_pose(self.target_pose)
@@ -117,7 +121,7 @@ class TrossenJoy(Node):
 
     def pose_callback(self, msg):
         self.target_pose = msg
-    
+
     def joy_callback(self, msg):
         if len(msg.buttons) > 0 and msg.buttons[0] == 1:
             self.target_grip = 1

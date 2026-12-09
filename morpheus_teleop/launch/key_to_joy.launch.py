@@ -26,7 +26,7 @@ from launch_ros.actions import Node
 
 def launch_setup(context):
     namespace = LaunchConfiguration('namespace').perform(context)
-    
+
     key_to_joy = Node(
             package='morpheus_teleop',
             namespace=namespace,
@@ -34,9 +34,10 @@ def launch_setup(context):
             name='key_to_joy',
             output='screen'
         )
-    
+
     return [key_to_joy]
-    
+
+
 def generate_launch_description():
     declared_arguments = [
         DeclareLaunchArgument(
@@ -44,7 +45,7 @@ def generate_launch_description():
             default_value='',
         ),
     ]
-    
+
     return LaunchDescription(declared_arguments + [OpaqueFunction(function=launch_setup)])
 
 

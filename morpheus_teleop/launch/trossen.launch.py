@@ -60,16 +60,18 @@ def launch_setup(context, *args, **kwargs):
     actions.append(xsarm_driver)
 
     # 2. Teleoperation controller
-    frame_id = f"{robot_name}/base_link"
-    end_effector = f"{robot_name}/ee_gripper_link"
+    frame_id = f'{robot_name}/base_link'
+    end_effector = f'{robot_name}/ee_gripper_link'
 
     if controller == 'keyboard' or use_keyboard.lower() == 'true':
         actions.append(
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
-                    PathJoinSubstitution(
-                        [FindPackageShare('morpheus_teleop'), 'launch', 'key_gamepad_twist.launch.py']
-                    )
+                    PathJoinSubstitution([
+                        FindPackageShare('morpheus_teleop'),
+                        'launch',
+                        'key_gamepad_twist.launch.py',
+                    ])
                 ),
                 launch_arguments={
                     'frame_id': frame_id,

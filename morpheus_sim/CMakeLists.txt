@@ -36,7 +36,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rclpy REQUIRED)
 
 include_directories(include)
-  
+
 # ------------------------------------------------------------------------------
 # Shared Resources
 # ------------------------------------------------------------------------------

@@ -24,7 +24,7 @@ from launch_ros.substitutions import FindPackageShare
 
 
 def launch_setup(context):
-    namespace = LaunchConfiguration("namespace")
+    namespace = LaunchConfiguration('namespace')
     use_sim_time = LaunchConfiguration('use_sim_time')
     frame_id = LaunchConfiguration('frame_id')
     arm_group = LaunchConfiguration('arm_group')

@@ -19,7 +19,7 @@
 
 
 """
-Base class for teleoperation
+Base class for teleoperation.
 
 Receives inputs from controller drivers.
 Converts inputs to outputs.
@@ -31,6 +31,7 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
+
 class TeleopBase(Node):
     def __init__(self, node_name):
         super().__init__(node_name)
@@ -41,15 +42,17 @@ class TeleopBase(Node):
     def update(self, msg):
         raise NotImplementedError
 
+
 def main(args=None):
     try:
         rclpy.init(args=args)
-        
+
         teleop_base = TeleopBase('teleop_base')
 
         rclpy.spin(teleop_base)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+
 
 if __name__ == '__main__':
     main()

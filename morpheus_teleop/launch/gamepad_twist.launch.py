@@ -19,8 +19,8 @@
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
-    OpaqueFunction,
     GroupAction,
+    OpaqueFunction,
 )
 from launch.substitutions import (
     LaunchConfiguration,
@@ -30,25 +30,25 @@ from launch_ros.actions import Node, PushROSNamespace
 
 def launch_setup(context):
     # Group arguments
-    namespace = LaunchConfiguration("namespace")
-    use_sim_time = LaunchConfiguration("use_sim_time")
-    launch_joy_node = LaunchConfiguration("launch_joy_node")
+    namespace = LaunchConfiguration('namespace')
+    use_sim_time = LaunchConfiguration('use_sim_time')
+    launch_joy_node = LaunchConfiguration('launch_joy_node')
     # Joy Node Arguments
-    device_id = LaunchConfiguration("device_id")
-    device_name = LaunchConfiguration("device_name")
-    deadzone = LaunchConfiguration("deadzone")
+    device_id = LaunchConfiguration('device_id')
+    device_name = LaunchConfiguration('device_name')
+    deadzone = LaunchConfiguration('deadzone')
     # Teleop Arguments
-    arm_group = LaunchConfiguration("arm_group")
-    controller_type = LaunchConfiguration("controller_type")
+    arm_group = LaunchConfiguration('arm_group')
+    controller_type = LaunchConfiguration('controller_type')
     # Twist to Pose Arguments
-    frame_id = LaunchConfiguration("frame_id")
-    end_effector = LaunchConfiguration("end_effector")
-    joy_topic = LaunchConfiguration("joy_topic")
-    twist_topic = LaunchConfiguration("twist_topic")
-    wrench_topic = LaunchConfiguration("wrench_topic")
-    pose_topic = LaunchConfiguration("pose_topic")
-    gripper_topic = LaunchConfiguration("gripper_topic")
-    
+    frame_id = LaunchConfiguration('frame_id')
+    end_effector = LaunchConfiguration('end_effector')
+    joy_topic = LaunchConfiguration('joy_topic')
+    twist_topic = LaunchConfiguration('twist_topic')
+    wrench_topic = LaunchConfiguration('wrench_topic')
+    pose_topic = LaunchConfiguration('pose_topic')
+    gripper_topic = LaunchConfiguration('gripper_topic')
+
     actions = [PushROSNamespace(namespace)]
 
     if launch_joy_node.perform(context).lower() == 'true':
@@ -67,7 +67,7 @@ def launch_setup(context):
             ]
         )
         actions.append(joy_node)
-    
+
     teleop_twist_node = Node(
         package='morpheus_teleop',
         executable='teleop_twist.py',
@@ -87,11 +87,11 @@ def launch_setup(context):
         ]
     )
     actions.append(teleop_twist_node)
-    
+
     nodes_to_start = [GroupAction(actions=actions)]
     return nodes_to_start
-    
-    
+
+
 def generate_launch_description():
     declared_arguments = []
     declared_arguments.append(

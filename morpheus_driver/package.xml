@@ -46,6 +46,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   <exec_depend>cartesian_compliance_controller</exec_depend>
   <exec_depend>cartesian_force_controller</exec_depend>
   <exec_depend>cartesian_controller_handles</exec_depend>
+  <exec_depend>python3-serial</exec_depend>
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

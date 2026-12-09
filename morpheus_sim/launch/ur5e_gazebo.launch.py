@@ -17,28 +17,36 @@
 # ---------------------------------------------------------------------------
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, TextSubstitution
+from launch.substitutions import PathJoinSubstitution
 from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
     ur_sim_gz_pkg_path = FindPackageShare('ur_simulation_gz')
-    ur_sim_control_launch_file = PathJoinSubstitution([ur_sim_gz_pkg_path, 'launch', 'ur_sim_control.launch.py'])
-    
+    ur_sim_control_launch_file = PathJoinSubstitution(
+        [ur_sim_gz_pkg_path, 'launch', 'ur_sim_control.launch.py']
+    )
+
     moveit_config_pkg_path = FindPackageShare('morpheus_moveit')
-    moveit_launch_file = PathJoinSubstitution([moveit_config_pkg_path, 'launch', 'ur_moveit.launch.py'])
-    
+    moveit_launch_file = PathJoinSubstitution(
+        [moveit_config_pkg_path, 'launch', 'ur_moveit.launch.py']
+    )
+
     morpheus_sim_pkg_path = FindPackageShare('morpheus_sim')
-    controllers_file = PathJoinSubstitution([morpheus_sim_pkg_path, 'config', 'ur', 'ur5e', 'ur_controllers.yaml'])
-    
+    controllers_file = PathJoinSubstitution(
+        [morpheus_sim_pkg_path, 'config', 'ur', 'ur5e', 'ur_controllers.yaml']
+    )
+
     morpheus_description_pkg_path = FindPackageShare('morpheus_description')
     description_file = PathJoinSubstitution([morpheus_sim_pkg_path, 'urdf', 'ur_gz.urdf.xacro'])
-    rviz_config_file = PathJoinSubstitution([morpheus_description_pkg_path, 'rviz', 'morpheus_ur5e.rviz'])
-    
+    rviz_config_file = PathJoinSubstitution(
+        [morpheus_description_pkg_path, 'rviz', 'morpheus_ur5e.rviz']
+    )
+
     initial_joint_controller = 'cartesian_compliance_controller'
-    
+
     ur_type = 'ur5e'
 
     ur_sim_control_description = IncludeLaunchDescription(
@@ -52,7 +60,7 @@ def generate_launch_description():
                           ('use_sim_time', 'true'),
                           ('launch_rviz', 'false')],
     )
-    
+
     moveit_description = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             [moveit_launch_file]),
@@ -65,8 +73,8 @@ def generate_launch_description():
     )
 
     # Create the launch description and populate
-    ld  = LaunchDescription()
-    
+    ld = LaunchDescription()
+
     # Add the actions to launch all of the bridge + spawn_model nodes
     ld.add_action(ur_sim_control_description)
     ld.add_action(moveit_description)
