@@ -74,6 +74,51 @@ def generate_launch_description():
             default_value='true',
             description='Suppress haptic feedback when manipulator is parked in sleep posture',
         ),
+        DeclareLaunchArgument(
+            'full_strength_distance',
+            default_value='0.01',
+            description='Proximity distance in meters at which band pulse frequency reaches maximum',
+        ),
+        DeclareLaunchArgument(
+            'min_pulse_freq_hz',
+            default_value='2.0',
+            description='Minimum band pulse frequency (Hz) at threshold_distance',
+        ),
+        DeclareLaunchArgument(
+            'max_pulse_freq_hz',
+            default_value='12.0',
+            description='Maximum band pulse frequency (Hz) at full_strength_distance',
+        ),
+        DeclareLaunchArgument(
+            'max_duty_pct',
+            default_value='75',
+            description='Maximum per-motor pulse duty cycle (%) when aligned directly with stimulus',
+        ),
+        DeclareLaunchArgument(
+            'min_on_time_ms',
+            default_value='20.0',
+            description='Minimum ON duration (ms) for active band motors to overcome ERM inertia',
+        ),
+        DeclareLaunchArgument(
+            'direction_exponent',
+            default_value='1.0',
+            description='Angular cosine sharpness exponent for duty-cycle gradation',
+        ),
+        DeclareLaunchArgument(
+            'silent_on_axial',
+            default_value='false',
+            description='Stay silent instead of uniformly pulsing all 4 group motors on purely axial (+/-X) contact',
+        ),
+        DeclareLaunchArgument(
+            'axial_fallback_duty_pct',
+            default_value='50',
+            description='Uniform pulse duty cycle (%) across active group on purely axial contact when silent_on_axial is false',
+        ),
+        DeclareLaunchArgument(
+            'group_angle_offsets_deg',
+            default_value='[0.0, 0.0, 0.0]',
+            description='Per-group mounting angle offsets in degrees for calibration [g1, g2, g3]',
+        ),
     ]
 
     collision_serial_node = Node(
@@ -91,6 +136,15 @@ def generate_launch_description():
             'joint_state_topic': LaunchConfiguration('joint_state_topic'),
             'threshold_distance': LaunchConfiguration('threshold_distance'),
             'filter_sleep_state': LaunchConfiguration('filter_sleep_state'),
+            'full_strength_distance': LaunchConfiguration('full_strength_distance'),
+            'min_pulse_freq_hz': LaunchConfiguration('min_pulse_freq_hz'),
+            'max_pulse_freq_hz': LaunchConfiguration('max_pulse_freq_hz'),
+            'max_duty_pct': LaunchConfiguration('max_duty_pct'),
+            'min_on_time_ms': LaunchConfiguration('min_on_time_ms'),
+            'direction_exponent': LaunchConfiguration('direction_exponent'),
+            'silent_on_axial': LaunchConfiguration('silent_on_axial'),
+            'axial_fallback_duty_pct': LaunchConfiguration('axial_fallback_duty_pct'),
+            'group_angle_offsets_deg': LaunchConfiguration('group_angle_offsets_deg'),
         }],
         output='screen',
     )

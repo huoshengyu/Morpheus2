@@ -1,120 +1,205 @@
 /*
-vibro_serial.ino - Drives the 12-motor haptic band
-*/
+ * vibro_serial.ino - Drives the 3x4 (3 link groups x 4 motors at 90 deg) haptic band
+ *
+ * Serial protocol from host (collision_serial.cpp):
+ *   Stop:   <M:0>
+ *   Active: <M:<group_1_to_3>, P:<period_ms>, D:<d0>,<d1>,<d2>,<d3>>
+ *
+ * Proximity is encoded as shared pulse frequency (1000 / period_ms), and
+ * direction across the 4 orthogonal motors of the active link group is encoded
+ * as per-motor pulse duty cycle (%) at fixed ON drive strength.
+ */
 
-/*Motors on the board*/
-const int VM0 = 2;
-const int VM1 = 3;
-const int VM2 = 4;
-const int VM3 = 5;
-const int VM4 = 6;
-const int VM5 = 7;
-const int VM6 = 8;
-const int VM7 = 9;
-const int VM8 = 10;
-const int VM9 = 11;
-const int VM10 = 12;
-const int VM11 = 13;
+#include <stdlib.h>
+#include <string.h>
 
-const int motors[12] = {VM0, VM1, VM2, VM3, VM4, VM5, VM6, VM7, VM8, VM9, VM10, VM11};
+const uint8_t NUM_GROUPS = 3;
+const uint8_t MOTORS_PER_GROUP = 4;
 
-/*Wasn't sure about exact settings so these might need to be tuned*/
-const float MAX_RANGE_M = 0.07;       
-const float FULL_STRENGTH_M = 0.01;   
-const float NO_DIRECTION_M = 0.001;   
-const int MIN_STRENGTH = 80;          
-const int MAX_STRENGTH = 255;
+// TODO: Verify pin-to-group and 0/90/180/270-degree motor wiring order on hardware.
+const uint8_t MOTOR_GROUPS[NUM_GROUPS][MOTORS_PER_GROUP] = {
+  {2, 3, 4, 5},     // Group 1 (distal link / wrist & end-effector)
+  {6, 7, 8, 9},     // Group 2 (middle link / forearm & elbow)
+  {10, 11, 12, 13}  // Group 3 (proximal link / upper arm & shoulder)
+};
+
+const unsigned long MIN_PERIOD_MS = 40;
+const unsigned long MAX_PERIOD_MS = 2000;
 const unsigned long TIMEOUT_MS = 300;
-
-const int BUFFER_SIZE = 40;    
+const int BUFFER_SIZE = 64;
 
 bool motorsOn = false;
+uint8_t activeGroup = 0;  // 1..3 when active, 0 when stopped
+unsigned long periodMs = 200;
+uint8_t dutyPct[MOTORS_PER_GROUP] = {0, 0, 0, 0};
+unsigned long onMs[MOTORS_PER_GROUP] = {0, 0, 0, 0};
+unsigned long phaseStartMs = 0;
 unsigned long lastCommandMs = 0;
 
-/*Set up the motors*/
-void setup()
+void set_all_motors_low()
 {
-  Serial.begin(115200);
-  for (int i = 0; i < 12; i++) {
-    pinMode(motors[i], OUTPUT);
-  }
-
-  vibro_motor(0, 0, 0);
-}
-
-/*Given unit vector, control the appropriate motors*/
-void vibro_motor(float x, float y, int magnitude){
-
-  for (int i = 0; i < 12; i++) {
-    float angle = i * 2 * PI / 12;
-    float dot = cos(angle) * x + sin(angle) * y;
-
-    if (dot < 0){
-      dot = 0;
+  for (uint8_t g = 0; g < NUM_GROUPS; g++) {
+    for (uint8_t k = 0; k < MOTORS_PER_GROUP; k++) {
+      digitalWrite(MOTOR_GROUPS[g][k], LOW);
     }
-
-    int pwm = constrain((int)round(dot * magnitude), 0, 255);
-    analogWrite(motors[i], pwm);
   }
 }
 
 void stop_motors()
 {
-  vibro_motor(0, 0, 0);
+  set_all_motors_low();
   motorsOn = false;
+  activeGroup = 0;
+  for (uint8_t k = 0; k < MOTORS_PER_GROUP; k++) {
+    dutyPct[k] = 0;
+    onMs[k] = 0;
+  }
 }
 
-/*Reads the number at text. Returns false if there isn't one*/
-bool read_number(const char* text, float& value)
+void setup()
 {
-  char* end;
-  value = strtod(text, &end);
-  return end != text;
+  Serial.begin(115200);
+  for (uint8_t g = 0; g < NUM_GROUPS; g++) {
+    for (uint8_t k = 0; k < MOTORS_PER_GROUP; k++) {
+      pinMode(MOTOR_GROUPS[g][k], OUTPUT);
+      digitalWrite(MOTOR_GROUPS[g][k], LOW);
+    }
+  }
+  stop_motors();
 }
 
-/*Pulls the values out of <M, Y, Z>. Returns false if the text is malformed*/
-bool parse_command(const char* text, char& mode, float& y, float& z)
+const char* skip_ws(const char* p)
+{
+  while (*p == ' ' || *p == '\t') {
+    p++;
+  }
+  return p;
+}
+
+/* Parse <M:0> or <M:g, P:period_ms, D:d0,d1,d2,d3>. */
+bool parse_command(const char* text, uint8_t& group, unsigned long& period, uint8_t duties[MOTORS_PER_GROUP])
 {
   const char* modeText = strstr(text, "M:");
-  const char* yText = strstr(text, "Y:");
-  const char* zText = strstr(text, "Z:");
-
-  if (modeText == NULL || yText == NULL || zText == NULL) {
+  if (modeText == NULL) {
     return false;
   }
 
-  mode = modeText[2];
-
-  if (mode < '0' || mode > '4') {
+  const char* mStart = skip_ws(modeText + 2);
+  char* endPtr = NULL;
+  long parsedGroup = strtol(mStart, &endPtr, 10);
+  if (endPtr == mStart || parsedGroup < 0 || parsedGroup > NUM_GROUPS) {
     return false;
   }
 
-  return read_number(yText + 2, y) && read_number(zText + 2, z);
+  group = (uint8_t)parsedGroup;
+  if (group == 0) {
+    period = periodMs;
+    for (uint8_t k = 0; k < MOTORS_PER_GROUP; k++) {
+      duties[k] = 0;
+    }
+    return true;
+  }
+
+  const char* periodText = strstr(text, "P:");
+  const char* dutyText = strstr(text, "D:");
+  if (periodText == NULL || dutyText == NULL) {
+    return false;
+  }
+
+  const char* pStart = skip_ws(periodText + 2);
+  long parsedPeriod = strtol(pStart, &endPtr, 10);
+  if (endPtr == pStart || parsedPeriod <= 0) {
+    return false;
+  }
+  if ((unsigned long)parsedPeriod < MIN_PERIOD_MS) {
+    parsedPeriod = (long)MIN_PERIOD_MS;
+  } else if ((unsigned long)parsedPeriod > MAX_PERIOD_MS) {
+    parsedPeriod = (long)MAX_PERIOD_MS;
+  }
+  period = (unsigned long)parsedPeriod;
+
+  const char* cur = dutyText + 2;
+  for (uint8_t k = 0; k < MOTORS_PER_GROUP; k++) {
+    cur = skip_ws(cur);
+    long d = strtol(cur, &endPtr, 10);
+    if (endPtr == cur) {
+      return false;
+    }
+    if (d < 0) {
+      d = 0;
+    } else if (d > 100) {
+      d = 100;
+    }
+    duties[k] = (uint8_t)d;
+
+    cur = skip_ws(endPtr);
+    if (k < MOTORS_PER_GROUP - 1) {
+      if (*cur != ',') {
+        return false;
+      }
+      cur++;
+    }
+  }
+
+  return true;
 }
 
-/*Turns a parsed command into motor output*/
-void apply_command(char mode, float y, float z)
+void update_pulses()
 {
-  float distance = sqrt(y * y + z * z);
+  if (!motorsOn || activeGroup < 1 || activeGroup > NUM_GROUPS || periodMs == 0) {
+    return;
+  }
 
-  if (mode == '0' || distance < NO_DIRECTION_M || distance >= MAX_RANGE_M) {
+  unsigned long nowMs = millis();
+  unsigned long elapsedMs = (nowMs - phaseStartMs) % periodMs;
+  uint8_t activeIdx = activeGroup - 1;
+
+  for (uint8_t g = 0; g < NUM_GROUPS; g++) {
+    for (uint8_t k = 0; k < MOTORS_PER_GROUP; k++) {
+      uint8_t state = LOW;
+      if (g == activeIdx && dutyPct[k] > 0 && elapsedMs < onMs[k]) {
+        state = HIGH;
+      }
+      digitalWrite(MOTOR_GROUPS[g][k], state);
+    }
+  }
+}
+
+void apply_command(uint8_t group, unsigned long period, const uint8_t duties[MOTORS_PER_GROUP])
+{
+  if (group == 0) {
     stop_motors();
     return;
   }
 
-  
-  float closeness = (MAX_RANGE_M - distance) / (MAX_RANGE_M - FULL_STRENGTH_M);
+  bool anyDuty = false;
+  for (uint8_t k = 0; k < MOTORS_PER_GROUP; k++) {
+    if (duties[k] > 0) {
+      anyDuty = true;
+      break;
+    }
+  }
+  if (!anyDuty) {
+    stop_motors();
+    return;
+  }
 
-  closeness = constrain(closeness, 0.0, 1.0);
+  if (!motorsOn || activeGroup != group) {
+    phaseStartMs = millis();
+  }
 
-  int strength = MIN_STRENGTH + closeness * (MAX_STRENGTH - MIN_STRENGTH);
-
-
-  vibro_motor(y / distance, z / distance, strength);
   motorsOn = true;
+  activeGroup = group;
+  periodMs = period;
+  for (uint8_t k = 0; k < MOTORS_PER_GROUP; k++) {
+    dutyPct[k] = duties[k];
+    onMs[k] = (periodMs * (unsigned long)dutyPct[k]) / 100UL;
+  }
+
+  update_pulses();
 }
 
-/*Collects characters between < and > without making the loop wait for them*/
+/* Collect characters between '<' and '>' without blocking loop(). */
 void read_serial()
 {
   static char buffer[BUFFER_SIZE];
@@ -122,27 +207,29 @@ void read_serial()
   static bool inCommand = false;
 
   while (Serial.available() > 0) {
-    char c = Serial.read();
+    char c = (char)Serial.read();
 
     if (c == '<') {
       inCommand = true;
       length = 0;
     } else if (!inCommand) {
+      continue;
     } else if (c == '>') {
       inCommand = false;
       buffer[length] = '\0';
 
-      char mode;
-      float y, z;
-      if (parse_command(buffer, mode, y, z)) {
+      uint8_t group = 0;
+      unsigned long period = 0;
+      uint8_t duties[MOTORS_PER_GROUP] = {0, 0, 0, 0};
+      if (parse_command(buffer, group, period, duties)) {
         lastCommandMs = millis();
-        apply_command(mode, y, z);
+        apply_command(group, period, duties);
       }
     } else if (length < BUFFER_SIZE - 1) {
-      buffer[length] = c;
-      length++;
+      buffer[length++] = c;
     } else {
       inCommand = false;
+      length = 0;
     }
   }
 }
@@ -151,7 +238,9 @@ void loop()
 {
   read_serial();
 
-  if (motorsOn && millis() - lastCommandMs > TIMEOUT_MS) {
+  if (motorsOn && (millis() - lastCommandMs) > TIMEOUT_MS) {
     stop_motors();
+  } else {
+    update_pulses();
   }
 }

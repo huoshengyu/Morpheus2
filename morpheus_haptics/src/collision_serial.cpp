@@ -20,6 +20,8 @@
 #include <moveit_msgs/msg/contact_information.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 
+#include "morpheus_haptics/band_haptics.hpp"
+
 #include <fcntl.h>      // File control (open)
 #include <termios.h>    // Terminal control
 #include <unistd.h>     // Write, close
@@ -51,6 +53,7 @@ public:
     std::string protocol_{"sleeve"};
     double threshold_distance_{0.07};
     bool filter_sleep_state_{true};
+    morpheus_haptics::BandHapticsConfig band_cfg_;
 
     std::string last_contact_key_{""};
     std::map<std::string, double> current_joint_state_;
@@ -97,6 +100,17 @@ public:
         this->declare_parameter("joint_state_topic", std::string("joint_states"));
         this->declare_parameter("threshold_distance", 0.07);
         this->declare_parameter("filter_sleep_state", true);
+        this->declare_parameter("full_strength_distance", 0.01);
+        this->declare_parameter("min_pulse_freq_hz", 2.0);
+        this->declare_parameter("max_pulse_freq_hz", 12.0);
+        this->declare_parameter("max_duty_pct", 75);
+        this->declare_parameter("min_on_time_ms", 20.0);
+        this->declare_parameter("min_duty_threshold_pct", 8);
+        this->declare_parameter("direction_exponent", 1.0);
+        this->declare_parameter("min_radial_norm", 0.05);
+        this->declare_parameter("silent_on_axial", false);
+        this->declare_parameter("axial_fallback_duty_pct", 50);
+        this->declare_parameter("group_angle_offsets_deg", std::vector<double>{0.0, 0.0, 0.0});
 
         port_name_ = this->get_parameter("serial_port").as_string();
         baud_rate_ = this->get_parameter("baud_rate").as_int();
@@ -107,6 +121,23 @@ public:
         std::string joint_state_topic = this->get_parameter("joint_state_topic").as_string();
         threshold_distance_ = this->get_parameter("threshold_distance").as_double();
         filter_sleep_state_ = this->get_parameter("filter_sleep_state").as_bool();
+
+        band_cfg_.threshold_distance = threshold_distance_;
+        band_cfg_.full_strength_distance = this->get_parameter("full_strength_distance").as_double();
+        band_cfg_.min_pulse_freq_hz = this->get_parameter("min_pulse_freq_hz").as_double();
+        band_cfg_.max_pulse_freq_hz = this->get_parameter("max_pulse_freq_hz").as_double();
+        band_cfg_.max_duty_pct = static_cast<int>(this->get_parameter("max_duty_pct").as_int());
+        band_cfg_.min_on_time_ms = this->get_parameter("min_on_time_ms").as_double();
+        band_cfg_.min_duty_threshold_pct = static_cast<int>(this->get_parameter("min_duty_threshold_pct").as_int());
+        band_cfg_.direction_exponent = this->get_parameter("direction_exponent").as_double();
+        band_cfg_.min_radial_norm = this->get_parameter("min_radial_norm").as_double();
+        band_cfg_.silent_on_axial = this->get_parameter("silent_on_axial").as_bool();
+        band_cfg_.axial_fallback_duty_pct = static_cast<int>(this->get_parameter("axial_fallback_duty_pct").as_int());
+        auto offsets = this->get_parameter("group_angle_offsets_deg").as_double_array();
+        for (size_t i = 0; i < std::min<size_t>(3, offsets.size()); ++i)
+        {
+            band_cfg_.group_angle_offsets_deg[i] = offsets[i];
+        }
 
         if (!mock_mode_)
         {
@@ -228,25 +259,19 @@ private:
         RCLCPP_INFO(this->get_logger(), "Serial port %s opened successfully at %d baud", port_name_.c_str(), baud_rate_);
     }
 
-    std::string makeSerialMessage(char link_id, float x_dist, float y_dist, float z_dist)
+    bool isBandProtocol() const
+    {
+        return protocol_ == "band" || protocol_ == "vibro_band";
+    }
+
+    std::string makeSleeveSerialMessage(char link_id, float x_dist, float y_dist, float z_dist)
     {
         std::ostringstream ss;
-        if (protocol_ == "band" || protocol_ == "vibro_band")
-        {
-            // vibro_serial.ino protocol: <M:mode, Y:y_dist, Z:z_dist>
-            ss << "<M:" << link_id
-               << ", Y:" << std::fixed << std::setprecision(3) << y_dist
-               << ", Z:" << std::fixed << std::setprecision(3) << z_dist
-               << ">\n";
-        }
-        else
-        {
-            // morpheus_haptic_driver.ino protocol: mode,x_dist,y_dist,z_dist\n
-            ss << link_id << ","
-               << std::fixed << std::setprecision(3) << x_dist << ","
-               << std::fixed << std::setprecision(3) << y_dist << ","
-               << std::fixed << std::setprecision(3) << z_dist << "\n";
-        }
+        // morpheus_haptic_driver.ino protocol: mode,x_dist,y_dist,z_dist\n
+        ss << link_id << ","
+           << std::fixed << std::setprecision(3) << x_dist << ","
+           << std::fixed << std::setprecision(3) << y_dist << ","
+           << std::fixed << std::setprecision(3) << z_dist << "\n";
         return ss.str();
     }
 
@@ -283,15 +308,7 @@ private:
         }
         is_active_ = false;
 
-        std::string stop_msg;
-        if (protocol_ == "band" || protocol_ == "vibro_band")
-        {
-            stop_msg = "<M:0, Y:0.000, Z:0.000>\n";
-        }
-        else
-        {
-            stop_msg = "0\n";
-        }
+        std::string stop_msg = isBandProtocol() ? "<M:0>\n" : "0\n";
 
         if (!mock_mode_ && serial_port_ >= 0)
         {
@@ -421,20 +438,36 @@ private:
 
         std::string link1 = msg.contact_body_1;
         std::string link2 = msg.contact_body_2;
-        char send_char = classifyLink(link1, link2);
 
         if (msg.depth <= threshold_distance_)
         {
-            // Keep directional magnitude non-zero at exact contact (depth == 0) or penetration (depth < 0)
-            float effective_depth = std::max(0.01f, static_cast<float>(msg.depth));
-            float distancex = static_cast<float>(msg.normal.x) * effective_depth;
-            float distancey = static_cast<float>(msg.normal.y) * effective_depth;
-            float distancez = static_cast<float>(msg.normal.z) * effective_depth;
+            std::string full_msg;
+            if (isBandProtocol())
+            {
+                const char group_char = morpheus_haptics::classifyBandLink(link1, link2);
+                const auto cmd = morpheus_haptics::computeBandCommand(
+                    group_char, msg.depth, msg.normal.x, msg.normal.y, msg.normal.z, band_cfg_);
+                if (!cmd.active)
+                {
+                    sendStopCommand();
+                    return;
+                }
+                full_msg = morpheus_haptics::formatBandSerialMessage(cmd);
+            }
+            else
+            {
+                char send_char = classifyLink(link1, link2);
+                // Keep directional magnitude non-zero at exact contact (depth == 0) or penetration (depth < 0)
+                float effective_depth = std::max(0.01f, static_cast<float>(msg.depth));
+                float distancex = static_cast<float>(msg.normal.x) * effective_depth;
+                float distancey = static_cast<float>(msg.normal.y) * effective_depth;
+                float distancez = static_cast<float>(msg.normal.z) * effective_depth;
+                full_msg = makeSleeveSerialMessage(send_char, distancex, distancey, distancez);
+            }
 
             last_contact_time_ = this->now();
             is_active_ = true;
 
-            std::string full_msg = makeSerialMessage(send_char, distancex, distancey, distancez);
             if (!mock_mode_ && serial_port_ >= 0)
             {
                 if (!writeSerialBytes(full_msg))
