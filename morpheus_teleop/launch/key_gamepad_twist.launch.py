@@ -54,6 +54,7 @@ def launch_setup(context):
         ),
         launch_arguments={
             'namespace': namespace,
+            'use_sim_time': use_sim_time,
         }.items()
     )
 

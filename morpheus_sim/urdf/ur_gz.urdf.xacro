@@ -39,6 +39,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
   <xacro:arg name="simulation_controllers" default=""/>
   <xacro:arg name="ros_namespace" default=""/>
+  <xacro:arg name="sim_gazebo" default="true"/>
+  <xacro:arg name="use_mock_hardware" default="false"/>
+  <xacro:arg name="mock_sensor_commands" default="false"/>
 
   <xacro:arg name="description_file" default="$(find morpheus_description)/urdf/scenes/ur_endeffector.urdf.xacro"/>
 

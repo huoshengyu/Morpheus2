@@ -149,7 +149,8 @@ def launch_setup(context):
     }
 
     clean_robot_name = robot_name.perform(context).strip('/')
-    node_ns = f"/{clean_robot_name}" if clean_robot_name else None
+    base_ns = context.launch_configurations.get("ros_namespace", "").strip('/')
+    node_ns = clean_robot_name if (clean_robot_name and clean_robot_name != base_ns) else None
 
     # 2. Synchronize on robot description publication
     wait_robot_description = Node(
@@ -179,6 +180,9 @@ def launch_setup(context):
     servo_yaml = load_yaml("morpheus_moveit", f"config/{ur_type.perform(context)}/ur_servo.yaml")
     if servo_yaml is None:
         servo_yaml = load_yaml("ur_moveit_config", "config/ur_servo.yaml")
+    if isinstance(servo_yaml, dict):
+        servo_yaml["move_group_name"] = "arm" if ee_type.perform(context) else "ur_manipulator"
+        servo_yaml["use_gazebo"] = use_sim_time.perform(context).lower() == "true"
     servo_params = {"moveit_servo": servo_yaml}
     servo_node = Node(
         namespace=node_ns,

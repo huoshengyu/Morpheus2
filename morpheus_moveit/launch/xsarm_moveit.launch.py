@@ -173,6 +173,7 @@ def launch_setup(context):
                 f'robot_name:={robot_name}',
             ], text=True)
         except Exception as e:
+            print(f'[xsarm_moveit] Failed to expand SRDF xacro for {robot_model}: {e}')
             srdf_xml = ''
 
     robot_description_semantic = {'robot_description_semantic': srdf_xml}
@@ -216,6 +217,11 @@ def launch_setup(context):
         'interbotix_xsarm_moveit',
         f'config/controllers/{robot_model}_controllers.yaml',
     )
+    if isinstance(controllers_config, dict):
+        gripper_ctrl_key = f'/{robot_name}/gripper_controller'
+        if gripper_ctrl_key in controllers_config:
+            controllers_config[gripper_ctrl_key]['action_ns'] = 'gripper_cmd'
+            controllers_config[gripper_ctrl_key]['type'] = 'ParallelGripperCommand'
     moveit_controllers = {
         'moveit_simple_controller_manager': controllers_config,
         'moveit_controller_manager': 'moveit_simple_controller_manager/MoveItSimpleControllerManager',
@@ -257,12 +263,8 @@ def launch_setup(context):
             f'/{robot_name}/arm_controller/follow_joint_trajectory',
         ),
         (
-            '/gripper_controller/follow_joint_trajectory',
-            f'/{robot_name}/gripper_controller/follow_joint_trajectory',
-        ),
-        (
-            f'/{robot_name}/get_planning_scene',
-            f'/{robot_name}/get_planning_scene',
+            '/gripper_controller/gripper_cmd',
+            f'/{robot_name}/gripper_controller/gripper_cmd',
         ),
     ]
 

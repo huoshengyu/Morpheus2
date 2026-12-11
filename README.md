@@ -175,11 +175,10 @@ Key arguments and defaults:
 - `robot_name` (defaults to `robot_model`)
 - `use_mock_hardware` (`false` | `true`, default: `false` — follower robot mock hardware)
 - `use_sim_time` (`false` | `true`, default: `false`)
-- `controller` (`gamepad` | `ps4` | `keyboard` | `leader_follower` | `factr` | `none`, default: `gamepad`)
+- `controller` (`gamepad` | `xbox` | `xbox360` | `ps4` | `keyboard` | `leader_follower` | `factr` | `none`, default: `gamepad`)
 - `frame_id` (defaults to `<robot_name>/base_link`)
 - `end_effector`
 - `use_mock_leader` (`""` | `false` | `true`, default: `""` — matches `use_mock_hardware` unless explicitly overridden)
-- `factr_config` (default: `ur5e.yaml` — YAML file in `factr_teleop/configs/`)
 - `sim_leader_gui` (`false` | `true`, default: `false`)
 - `collision` (`false` | `true`, default: `false`)
 - `collision_haptics` (`false` | `true`, default: `false`)
@@ -292,21 +291,7 @@ ros2 launch morpheus_sim ur5e_gazebo.launch.py
 ros2 launch morpheus_sim morpheus_gazebo.launch.py
 ```
 
-`collision_send.launch.py` supports `protocol:=sleeve` (`morpheus_haptic_driver.ino`), `protocol:=band` (`vibro_serial.ino`), and `mock_mode:=true` for testing without an attached microcontroller.
-
----
-
-### Legacy GELLO Leader-Follower
-
-For older GELLO (`leader_follower`) setups using helper scripts inside the `gello_software` submodule:
-
-```bash
-# UR5e + OnRobot RG2-FT
-./src/submodules/gello_software/run_gello_onrobot.sh
-
-# UR5e + Robotiq 2f-85
-./src/submodules/gello_software/run_gello_robotiq.sh
-```
+`collision_send.launch.py` supports `protocol:=sleeve` (`morpheus_haptic_driver.ino`), `protocol:=band` (`vibro_serial.ino`), and `mock_mode:=true` for testing without an attached microcontroller. (`ur_main.launch.py` and `trossen_main.launch.py` expose the same options via `haptics_protocol:=band` and `silent_on_axial:=true|false`.)
 
 ---
 
@@ -409,7 +394,7 @@ When streaming gaze/IMU data over UDP from the Pupil Neon companion phone on the
 Run the ROS 2 package unit and integration tests from `/root/ros2_ws`:
 
 ```bash
-colcon test --packages-select morpheus_collision morpheus_driver morpheus_data morpheus_analysis morpheus_spawner
+colcon test --packages-select morpheus_collision morpheus_driver morpheus_data morpheus_analysis morpheus_spawner morpheus_haptics morpheus_teleop morpheus_sim
 colcon test-result --verbose
 ```
 

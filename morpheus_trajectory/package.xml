@@ -39,9 +39,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   <depend>moveit_ros_planning</depend>
   <depend>moveit_ros_planning_interface</depend>
   <depend>moveit_visual_tools</depend>
-  <depend>ur_msgs</depend>
   <depend>morpheus_teleop</depend>
   <depend>morpheus_msgs</depend>
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

@@ -39,19 +39,25 @@ class GoalHaptics(Node):
     def __init__(self):
         super().__init__('goal_haptics')
 
-        self.declare_parameter('joy_feedback_topic', '/joy/set_feedback')
-        self.declare_parameter('goal_haptics_topic', '/goal/haptics')
-        self.declare_parameter('goal_cost_topic', '/goal/cost')
+        self.declare_parameter('joy_feedback_topic', 'joy/set_feedback')
+        self.declare_parameter('goal_haptics_topic', 'goal/haptics')
+        self.declare_parameter('goal_cost_topic', 'goal/cost')
+        self.declare_parameter('joy_topic', 'joy')
         self.declare_parameter('world_frame', 'base_link')
         self.declare_parameter('ee_frame', 'tool0')
         self.declare_parameter('rate_hz', 20.0)
+        self.declare_parameter('goal_pose', [0.35, 0.20, 0.40, 0.0, 0.0, 0.0, 1.0])
+        self.declare_parameter('goal_weights', [1.0, 1.0, 1.0, 0.2, 0.2, 0.2, 0.2])
 
         joy_feedback_topic = self.get_parameter('joy_feedback_topic').value
         goal_haptics_topic = self.get_parameter('goal_haptics_topic').value
         goal_cost_topic = self.get_parameter('goal_cost_topic').value
+        joy_topic = self.get_parameter('joy_topic').value
         self.world_frame = self.get_parameter('world_frame').value
         self.ee_frame = self.get_parameter('ee_frame').value
         rate_hz = self.get_parameter('rate_hz').value
+        self.goal_pose = list(self.get_parameter('goal_pose').value)
+        self.goal_weights = list(self.get_parameter('goal_weights').value)
 
         self.joy_feedback_pub = self.create_publisher(
             sensor_msgs.msg.JoyFeedbackArray, joy_feedback_topic, 10
@@ -63,7 +69,7 @@ class GoalHaptics(Node):
             std_msgs.msg.Float64, goal_cost_topic, 10
         )
         self.joy_sub = self.create_subscription(
-            sensor_msgs.msg.Joy, '/joy', self.joy_callback, 10
+            sensor_msgs.msg.Joy, joy_topic, self.joy_callback, 10
         )
 
         self.joy_msg = None
@@ -74,9 +80,6 @@ class GoalHaptics(Node):
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
 
-        # Default goal: [x, y, z, qx, qy, qz, qw]
-        self.goal_pose = [0.35, 0.20, 0.40, 0.0, 0.0, 0.0, 1.0]
-        self.goal_weights = [1.0, 1.0, 1.0, 0.2, 0.2, 0.2, 0.2]
         self.cost = None
 
         timer_period = 1.0 / max(rate_hz, 1.0)

@@ -40,13 +40,6 @@ class GripperActionController(Node):
     def __init__(self, node_name='gripper_controller', action_name="gripper_controller/gripper_cmd"):
         super().__init__(node_name)
         
-        # Action client for gripper control
-        self.action_name = action_name
-        self._action_client = ActionClient(self, ParallelGripperCommand, self.action_name)
-        self._send_goal_future = None
-        self._get_result_future = None
-        self._goal_handle = None
-        
         # State variables
         self.current_position = 0.0
         self.target_position = 0.0
@@ -54,6 +47,16 @@ class GripperActionController(Node):
         
         # Declare parameters
         self._declare_parameters()
+        if self.has_parameter('action_name'):
+            param_action = self.get_parameter('action_name').value
+            if param_action:
+                self.action_name = param_action
+
+        # Action client for gripper control
+        self._action_client = ActionClient(self, ParallelGripperCommand, self.action_name)
+        self._send_goal_future = None
+        self._get_result_future = None
+        self._goal_handle = None
         
         # Create subscriptions for gripper commands and joint states
         self.create_subscription(JointState, self.get_parameter('gripper_command_topic').value, self._gripper_command_callback, 10)
@@ -71,9 +74,11 @@ class GripperActionController(Node):
         self.declare_parameter('max_effort', 40.0)              # Defined by gripper hardware interface
         
         # Parameters for gripper control
+        self.declare_parameter('action_name', action_name if hasattr(self, 'action_name') else 'gripper_controller/gripper_cmd')
         self.declare_parameter('gripper_command_topic', 'gripper_command')
         self.declare_parameter('joint_state_topic', 'joint_states')
         self.declare_parameter('gripper_joint', 'gripper_joint')
+        self.action_name = action_name if hasattr(self, 'action_name') else 'gripper_controller/gripper_cmd'
     
     def _wait_for_action_server(self) -> None:
         """Wait for the action server to be available."""
@@ -97,7 +102,14 @@ class GripperActionController(Node):
             Goal handle if wait_for_result=False, result otherwise
         """
         # Calculate target displacement as a proportion of the position range
-        displacement_factor = np.clip(self.target_position - self.current_position, -1.0, 1.0)
+        open_position = self.get_parameter('open_position').value
+        closed_position = self.get_parameter('closed_position').value
+        position_range = closed_position - open_position
+        if abs(position_range) > 1e-6:
+            current_norm = (self.current_position - open_position) / position_range
+        else:
+            current_norm = 0.0
+        displacement_factor = np.clip(position - current_norm, -1.0, 1.0)
         
         # Honor explicit velocity/effort arguments or compute defaults
         if effort is None:
@@ -119,8 +131,6 @@ class GripperActionController(Node):
         open_position = self.get_parameter('open_position').value
         closed_position = self.get_parameter('closed_position').value
         position_range = closed_position - open_position            # Can be negative if open_position > closed_position
-        min_position = min(open_position, closed_position)
-        max_position = max(open_position, closed_position)
         gripper_joint = self.get_parameter('gripper_joint').value
         
         # Clamp target position
@@ -310,85 +320,18 @@ class GripperActionController(Node):
 
 
 def main(args=None):
+    controller = None
     try:
         rclpy.init(args=args)
-        
         controller = GripperActionController()
-        
-        print("\n" + "="*50)
-        print("Gripper Control Demo (Action-based)")
-        print("="*50 + "\n")
-        
-        wait_for_result = True
-        
-        # 1. Open gripper
-        print("[1] Opening gripper...")
-        goal_future = controller.open_gripper(velocity_factor=1.0, wait_for_result=wait_for_result)
-        while controller.waiting_for_result:
-            time.sleep(0.01)
-            rclpy.spin_once(controller)
-        time.sleep(0.5)
-        
-        # 2. Grip with specific effort
-        print("\n[2] Gripping object with 25N effort...")
-        goal_future = controller.grip_object(effort=25.0, velocity_factor=0.6, wait_for_result=wait_for_result)
-        while controller.waiting_for_result:
-            time.sleep(0.01)
-            rclpy.spin_once(controller)
-        time.sleep(0.5)
-        
-        # 3. Release
-        print("\n[3] Releasing object...")
-        goal_future = controller.open_gripper(velocity_factor=0.8, wait_for_result=wait_for_result)
-        while controller.waiting_for_result:
-            time.sleep(0.01)
-            rclpy.spin_once(controller)
-        time.sleep(0.5)
-        
-        # 4. Dynamic sequence: approach slowly, grip firmly
-        print("\n[4] Approach slowly then grip firmly...")
-        goal_future = controller.move_to_position(
-            0.5,
-            effort_factor=0.1,   # Light approach
-            velocity_factor=0.3, # Slow approach
-            wait_for_result=wait_for_result
-        )
-        while controller.waiting_for_result:
-            time.sleep(0.01)
-            rclpy.spin_once(controller)
-        time.sleep(0.5)
-        
-        goal_future = controller.move_to_position(
-            1.0,
-            effort_factor=0.2,   # Full grip
-            velocity_factor=0.8, # Faster close
-            wait_for_result=wait_for_result
-        )
-        while controller.waiting_for_result:
-            time.sleep(0.01)
-            rclpy.spin_once(controller)
-        time.sleep(0.5)
-        
-        # 5. Release
-        print("\n[5] Final release...")
-        goal_future = controller.move_to_position(
-            0.5,
-            effort_factor=0.1,   # Light approach
-            velocity_factor=0.3, # Slow approach
-            wait_for_result=wait_for_result
-        )
-        while controller.waiting_for_result:
-            time.sleep(0.01)
-            rclpy.spin_once(controller)
-        time.sleep(0.5)
-
-        print("\n" + "="*50)
-        print("  Demo Complete!")
-        print("="*50 + "\n")
-        
         rclpy.spin(controller)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    finally:
+        if controller is not None:
+            controller.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':

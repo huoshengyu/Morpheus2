@@ -60,7 +60,7 @@ is_primary_planning_scene_monitor: false
 low_pass_filter_coeff: 10.0  # Larger --> trust the filtered data more, trust the measurements less.
 
 ## MoveIt properties
-move_group_name: ur_manipulator  # Often 'manipulator' or 'arm'
+move_group_name: arm  # Matches ur_robotiq / ur_onrobot default; overridden by launch param when ee_type is empty
 planning_frame: base_link  # The MoveIt planning frame. Often 'base_link' or 'world'
 
 ## Other frames
@@ -83,9 +83,9 @@ joint_limit_margins: [0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
 ## Topic names
 cartesian_command_in_topic: ~/delta_twist_cmds  # Topic for incoming Cartesian twist commands
 joint_command_in_topic: ~/delta_joint_cmds  # Topic for incoming joint angle commands
-joint_topic: /joint_states
+joint_topic: joint_states
 status_topic: ~/status  # Publish status to this topic
-command_out_topic: /forward_position_controller/commands  # Publish outgoing commands here
+command_out_topic: forward_position_controller/commands  # Publish outgoing commands here
 
 ## Collision checking for the entire robot body
 check_collisions: true  # Check collisions?

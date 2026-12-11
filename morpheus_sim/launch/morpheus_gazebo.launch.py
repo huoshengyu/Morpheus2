@@ -72,7 +72,9 @@ def launch_setup(context):
     gazebo_gui = LaunchConfiguration('gazebo_gui')
     world_file = LaunchConfiguration('world_file')
     controllers_file = LaunchConfiguration('controllers_file')
-    namespace = LaunchConfiguration('namespace')
+    namespace_str = LaunchConfiguration('namespace').perform(context).strip('/')
+    cm_name = f'/{namespace_str}/controller_manager' if namespace_str else '/controller_manager'
+    node_ns = namespace_str if namespace_str else None
 
     script_filename = PathJoinSubstitution(
         [
@@ -191,7 +193,9 @@ def launch_setup(context):
             controllers_file,
             ' ',
             'ros_namespace:=',
-            namespace,
+            namespace_str,
+            ' ',
+            'sim_gazebo:=true',
             ' ',
             'force_abs_paths:=true',
             ' ',
@@ -205,6 +209,7 @@ def launch_setup(context):
     robot_state_publisher_node = Node(
         package='robot_state_publisher',
         executable='robot_state_publisher',
+        namespace=node_ns,
         output='screen',
         parameters=[{'use_sim_time': True}, robot_description],
     )
@@ -212,13 +217,13 @@ def launch_setup(context):
     joint_state_broadcaster_spawner = Node(
         package='controller_manager',
         executable='spawner',
-        arguments=['joint_state_broadcaster', '--controller-manager', '/controller_manager'],
+        arguments=['joint_state_broadcaster', '--controller-manager', cm_name],
     )
 
     arm_controller_spawner = Node(
         package='controller_manager',
         executable='spawner',
-        arguments=['joint_trajectory_controller', '-c', '/controller_manager'],
+        arguments=['joint_trajectory_controller', '-c', cm_name],
     )
 
     ros_gz_spawn = Node(
@@ -686,7 +691,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'controllers_file',
             default_value=PathJoinSubstitution(
-                [FindPackageShare('ur_simulation_gz'), 'config', 'ur_controllers.yaml']
+                [FindPackageShare('morpheus_sim'), 'config', 'ur', 'ur5e', 'ur_controllers.yaml']
             ),
             description='Absolute path to YAML file with the controllers configuration.',
         )

@@ -43,4 +43,11 @@ install(DIRECTORY config launch
 
 ament_export_dependencies(ament_cmake)
 
+if(BUILD_TESTING)
+  find_package(ament_cmake_lint_cmake REQUIRED)
+  find_package(ament_cmake_xmllint REQUIRED)
+  ament_lint_cmake()
+  ament_xmllint()
+endif()
+
 ament_package()

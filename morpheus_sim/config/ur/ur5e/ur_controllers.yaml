@@ -134,7 +134,7 @@ cartesian_compliance_controller:
   ros__parameters:
     end_effector_link: "tool0"
     robot_base_link: "base"
-    ft_sensor_ref_link: "tool0_controller"
+    ft_sensor_ref_link: "tool0"
     compliance_ref_link: "tool0"
     joints:
       - shoulder_pan_joint

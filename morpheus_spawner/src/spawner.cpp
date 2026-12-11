@@ -58,20 +58,9 @@ SpawnerNode::SpawnerNode(const rclcpp::NodeOptions & options)
 
   // PlanningSceneInterface is initialized in initialize() so construction does not block waiting on MoveGroup
 
-  // Initialize publisher for attached collision objects (unattached collision objects are added by the planning scene interface)
-  collision_object_publisher_ =
-    this->create_publisher<moveit_msgs::msg::CollisionObject>("collision_object", 1);
-
-  // Initialize publisher for attached collision objects (unattached collision objects are added by the planning scene interface)
-  attached_collision_object_publisher_ = this->create_publisher<moveit_msgs::msg::AttachedCollisionObject>("attached_collision_object", 1);
-
   // Initialize planning scene diff publisher
   planning_scene_fake_publisher_ =
     this->create_publisher<moveit_msgs::msg::PlanningScene>("planning_scene_fake", 1);
-
-  // Initialize planning scene diff publisher
-  planning_scene_diff_publisher_ =
-    this->create_publisher<moveit_msgs::msg::PlanningScene>("planning_scene", 1);
 
   // Initialize a subscription to receive collision object messages to spawn
   spawner_msg_subscription_ =
@@ -138,7 +127,7 @@ std::shared_ptr<rclcpp::Node> SpawnerNode::initialize()
     ROBOT_DESCRIPTION);
 
   // Start the PlanningSceneMonitor
-  planning_scene_monitor_->startSceneMonitor("move_group/monitored_planning_scene"); // Get scene updates from topic
+  planning_scene_monitor_->startSceneMonitor("monitored_planning_scene"); // Get scene updates from topic
   planning_scene_monitor_->requestPlanningSceneState();
 
   // Get parameters from ros server, if possible
@@ -188,8 +177,7 @@ moveit_msgs::msg::CollisionObject SpawnerNode::create(
   collision_object.header.frame_id =
     move_group_interface_ ? move_group_interface_->getPlanningFrame() : "world";
   collision_object.header.stamp = this->now();
-  collision_object.id = "collision_object_" +
-    std::to_string(attached_collision_object_vector_.size());                                           // Unique id for each object, based on number of objects already in vector
+  collision_object.id = "collision_object_" + std::to_string(next_object_id_++);
 
   shapes::Mesh * mesh = shapes::createMeshFromResource(mesh_path, scale);
   if (!mesh) {
@@ -464,10 +452,7 @@ void SpawnerNode::publish(const moveit_msgs::msg::CollisionObject::SharedPtr & c
   planning_scene.world.collision_objects.push_back(*collision_object);
   planning_scene.is_diff = true;
   planning_scene.robot_state.is_diff = true;
-  //planning_scene_diff_publisher_->publish(planning_scene);
   planning_scene_interface_->applyPlanningScene(planning_scene);
-
-  // collision_object_publisher_->publish(collision_object);
 }
 
 void SpawnerNode::publish(
@@ -480,12 +465,7 @@ void SpawnerNode::publish(
   planning_scene.robot_state.attached_collision_objects.push_back(*attached_collision_object);
   planning_scene.is_diff = true;
   planning_scene.robot_state.is_diff = true;
-  // planning_scene_diff_publisher_->publish(planning_scene);
   planning_scene_interface_->applyPlanningScene(planning_scene);
-
-  // collision_object_publisher_->publish(collision_object);
-  // attached_collision_object_publisher_->publish(attached_collision_object);
-
 }
 
 void SpawnerNode::publish(
@@ -496,10 +476,7 @@ void SpawnerNode::publish(
   planning_scene.robot_state.attached_collision_objects.push_back(*attached_collision_object);
   planning_scene.is_diff = true;
   planning_scene.robot_state.is_diff = true;
-  // planning_scene_diff_publisher_->publish(planning_scene);
   planning_scene_interface_->applyPlanningScene(planning_scene);
-
-  // attached_collision_object_publisher_->publish(attached_collision_object);
 }
 
 void SpawnerNode::update()

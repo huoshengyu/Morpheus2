@@ -22,27 +22,18 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
     ld = LaunchDescription([
         DeclareLaunchArgument(
-            name='mesh_path',
-            default_value=get_package_share_directory(
-                'morpheus_description') + '/meshes/collision/dragon_simple.obj'
-        ),
-        DeclareLaunchArgument(
-            name='world_pose',
-            default_value='-x -0.1 -y 0.8528 -z 0.91915 -R 0.0 -P 0.0 -Y 0.0',
-            description='Pose to spawn the object at'
-        ),
-        DeclareLaunchArgument(
-            name='mode',
-            default_value='none'
-        ),
-        DeclareLaunchArgument(
             name='arm_group',
-            default_value='arm'
+            default_value='arm',
+        ),
+        DeclareLaunchArgument(
+            name='use_sim_time',
+            default_value='false',
         ),
         Node(
             package='morpheus_spawner',
@@ -52,10 +43,13 @@ def generate_launch_description():
             parameters=[
                 get_package_share_directory('morpheus_spawner') + '/config/collision_objects.yaml',
                 {
-                    'arm_group': LaunchConfiguration('arm_group')
-                }
-            ]
-        )
+                    'arm_group': LaunchConfiguration('arm_group'),
+                    'use_sim_time': ParameterValue(
+                        LaunchConfiguration('use_sim_time'), value_type=bool
+                    ),
+                },
+            ],
+        ),
     ])
     return ld
 

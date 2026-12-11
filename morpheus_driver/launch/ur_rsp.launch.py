@@ -75,6 +75,10 @@ def generate_launch_description():
     reverse_port = LaunchConfiguration("reverse_port")
     script_sender_port = LaunchConfiguration("script_sender_port")
     trajectory_port = LaunchConfiguration("trajectory_port")
+    connection_type = LaunchConfiguration("connection_type")
+    ip_address = LaunchConfiguration("ip_address")
+    port = LaunchConfiguration("port")
+    use_sim_time = LaunchConfiguration("use_sim_time")
 
     script_filename = PathJoinSubstitution(
         [
@@ -188,6 +192,15 @@ def generate_launch_description():
             " ",
             "ee_type:=",
             ee_type,
+            " ",
+            "connection_type:=",
+            connection_type,
+            " ",
+            "ip_address:=",
+            ip_address,
+            " ",
+            "port:=",
+            port,
             " ",
         ]
     )
@@ -462,6 +475,34 @@ def generate_launch_description():
             description="Port that will be opened for trajectory control.",
         )
     )
+    declared_arguments.append(
+        DeclareLaunchArgument(
+            "connection_type",
+            default_value="tcp",
+            description="Gripper connection interface type ('tcp' or 'serial').",
+        )
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument(
+            "ip_address",
+            default_value=LaunchConfiguration("robot_ip"),
+            description="IP address for TCP gripper hardware (e.g. OnRobot Compute Box or Robotiq socket).",
+        )
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument(
+            "port",
+            default_value=LaunchConfiguration("tool_tcp_port"),
+            description="TCP port for gripper hardware interface.",
+        )
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument(
+            "use_sim_time",
+            default_value="false",
+            description="Use simulation clock if true.",
+        )
+    )
 
     return LaunchDescription(
         declared_arguments
@@ -470,7 +511,10 @@ def generate_launch_description():
                 package="robot_state_publisher",
                 executable="robot_state_publisher",
                 output="both",
-                parameters=[robot_description],
+                parameters=[
+                    robot_description,
+                    {"use_sim_time": ParameterValue(use_sim_time, value_type=bool)},
+                ],
             ),
         ]
     )

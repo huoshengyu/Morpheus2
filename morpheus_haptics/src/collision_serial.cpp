@@ -55,7 +55,6 @@ public:
     bool filter_sleep_state_{true};
     morpheus_haptics::BandHapticsConfig band_cfg_;
 
-    std::string last_contact_key_{""};
     std::map<std::string, double> current_joint_state_;
     std::mutex joint_state_mutex_;
 

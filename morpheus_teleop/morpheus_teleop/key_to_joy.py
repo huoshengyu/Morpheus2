@@ -140,6 +140,7 @@ class KeyToJoy(Node):
 
 
 def main(args=None):
+    key_to_joy = None
     try:
         rclpy.init(args=args)
 
@@ -148,6 +149,12 @@ def main(args=None):
         rclpy.spin(key_to_joy)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    finally:
+        if key_to_joy is not None:
+            key_to_joy.listener.stop()
+            key_to_joy.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':

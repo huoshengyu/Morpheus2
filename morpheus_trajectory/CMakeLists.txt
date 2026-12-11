@@ -45,7 +45,6 @@ find_package(moveit_ros_planning REQUIRED)
 find_package(moveit_visual_tools REQUIRED)
 find_package(moveit_core REQUIRED)
 find_package(moveit_msgs REQUIRED)
-find_package(ur_msgs REQUIRED)
 find_package(morpheus_teleop REQUIRED)
 find_package(morpheus_msgs REQUIRED)
 
@@ -57,8 +56,20 @@ target_include_directories(move_to_named_target PRIVATE
 target_compile_definitions(move_to_named_target
   PRIVATE "MORPHEUS_TRAJECTORY_BUILDING_DLL")
 set_target_properties(move_to_named_target PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS TRUE)
-rclcpp_components_register_node(move_to_named_target PLUGIN "morpheus_trajectory::MoveToNamedTargetActionServer" EXECUTABLE move_to_named_target_action_server)
-ament_target_dependencies(move_to_named_target rclcpp rclcpp_action rclcpp_components controller_manager_msgs moveit_ros_planning_interface morpheus_msgs)
+rclcpp_components_register_node(
+  move_to_named_target
+  PLUGIN "morpheus_trajectory::MoveToNamedTargetActionServer"
+  EXECUTABLE move_to_named_target_action_server
+)
+ament_target_dependencies(
+  move_to_named_target
+  rclcpp
+  rclcpp_action
+  rclcpp_components
+  controller_manager_msgs
+  moveit_ros_planning_interface
+  morpheus_msgs
+)
 
 add_executable(visualization src/trajectory.cpp)
 ament_target_dependencies(visualization rclcpp moveit_ros_planning_interface moveit_visual_tools morpheus_teleop)
@@ -66,7 +77,7 @@ ament_target_dependencies(visualization rclcpp moveit_ros_planning_interface mov
 add_executable(goal_vibration src/goal_vibration.cpp)
 ament_target_dependencies(goal_vibration rclcpp std_msgs geometry_msgs)
 
-install(TARGETS 
+install(TARGETS
   move_to_named_target visualization goal_vibration
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
@@ -101,9 +112,18 @@ ament_export_dependencies(moveit_ros_planning)
 ament_export_dependencies(moveit_visual_tools)
 ament_export_dependencies(moveit_core)
 ament_export_dependencies(moveit_msgs)
-ament_export_dependencies(ur_msgs)
 ament_export_dependencies(morpheus_teleop)
 ament_export_dependencies(morpheus_msgs)
 ament_export_include_directories(include)
+
+if(BUILD_TESTING)
+  find_package(ament_lint_auto REQUIRED)
+  set(ament_cmake_copyright_FOUND TRUE)
+  set(ament_cmake_cpplint_FOUND TRUE)
+  set(ament_cmake_uncrustify_FOUND TRUE)
+  set(ament_cmake_flake8_FOUND TRUE)
+  set(ament_cmake_pep257_FOUND TRUE)
+  ament_lint_auto_find_test_dependencies()
+endif()
 
 ament_package()

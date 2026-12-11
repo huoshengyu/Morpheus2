@@ -34,11 +34,11 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(rclpy REQUIRED)
-  
+
 # ------------------------------------------------------------------------------
 # Shared Resources
 # ------------------------------------------------------------------------------
-install(DIRECTORY launch urdf
+install(DIRECTORY launch
   DESTINATION share/${PROJECT_NAME}
 )
 
@@ -47,5 +47,12 @@ install(DIRECTORY launch urdf
 # ------------------------------------------------------------------------------
 ament_export_dependencies(ament_cmake)
 ament_export_dependencies(rclpy)
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_lint_cmake REQUIRED)
+  find_package(ament_cmake_xmllint REQUIRED)
+  ament_lint_cmake()
+  ament_xmllint()
+endif()
 
 ament_package()

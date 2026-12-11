@@ -23,8 +23,13 @@ import pytest
 import rclpy
 from sensor_msgs.msg import JointState
 
+from morpheus_driver import (
+    gripper_action_controller,
+    onrobot_action_controller,
+    robotiq_socket_controller,
+)
 from morpheus_driver.gripper_action_controller import GripperActionController
-from morpheus_driver import onrobot_action_controller
+from morpheus_driver.robotiq_socket_controller import RobotiqSocketController
 
 
 @pytest.fixture(scope='module', autouse=True)
@@ -63,3 +68,58 @@ def test_onrobot_main_spins_without_demo_sequence():
     src = inspect.getsource(onrobot_action_controller.main)
     assert 'Demo Complete' not in src
     assert 'rclpy.spin(controller)' in src
+
+
+
+def test_move_to_position_normalizes_current_position():
+    """Verify move_to_position normalizes current_position to [0, 1] for ramp scaling."""
+    mock_ctrl = MagicMock()
+    mock_ctrl.current_position = 0.039
+
+    def get_param(name):
+        param = MagicMock()
+        param.value = {'open_position': 0.057, 'closed_position': 0.021}[name]
+        return param
+
+    mock_ctrl.get_parameter.side_effect = get_param
+    mock_ctrl._calculate_effort.return_value = 25.0
+    mock_ctrl._calculate_velocity.return_value = 0.5
+    mock_ctrl.move.return_value = 'goal_future'
+
+    result = GripperActionController.move_to_position(mock_ctrl, 0.75)
+
+    assert result == 'goal_future'
+    mock_ctrl._calculate_effort.assert_called_once_with(pytest.approx(0.25), 1.0)
+    mock_ctrl._calculate_velocity.assert_called_once_with(pytest.approx(0.25), 1.0)
+    mock_ctrl.move.assert_called_once_with(0.75, 0.5, 25.0, False)
+
+
+def test_robotiq_socket_handles_position_only_and_empty_joint_state():
+    """Verify RobotiqSocketController ignores empty commands and defaults missing fields."""
+    mock_ctrl = MagicMock()
+
+    def get_param(name):
+        param = MagicMock()
+        param.value = {'max_velocity': 0.1, 'max_effort': 50.0}[name]
+        return param
+
+    mock_ctrl.get_parameter.side_effect = get_param
+
+    empty_msg = JointState()
+    RobotiqSocketController._gripper_command_callback(mock_ctrl, empty_msg)
+    mock_ctrl.move.assert_not_called()
+
+    pos_only_msg = JointState()
+    pos_only_msg.position = [0.6]
+    RobotiqSocketController._gripper_command_callback(mock_ctrl, pos_only_msg)
+    mock_ctrl.move.assert_called_once_with(position=0.6, speed=0.1, force=50.0)
+
+
+def test_gripper_mains_spin_without_demo_sequence():
+    """Verify controller main entrypoints spin cleanly instead of running demos."""
+    for fn in (gripper_action_controller.main, robotiq_socket_controller.main):
+        src = inspect.getsource(fn)
+        assert 'open_gripper' not in src
+        assert 'close_gripper' not in src
+        assert 'time.sleep' not in src
+        assert 'rclpy.spin' in src

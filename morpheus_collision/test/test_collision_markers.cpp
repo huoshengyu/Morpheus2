@@ -69,3 +69,31 @@ TEST(MarkerUtilsTest, SafelyClampsUpperDepthWithoutOutOfBoundsRead)
   EXPECT_LE(c_far.r, 0.01f);
   EXPECT_FLOAT_EQ(c_far.a, 0.5f);
 }
+
+
+TEST(MarkerUtilsTest, InterpolatesGradientAndGuardsNegativeDepth)
+{
+  std_msgs::msg::ColorRGBA near_red;
+  near_red.r = 1.0f;
+  near_red.a = 1.0f;
+  std_msgs::msg::ColorRGBA mid_yellow;
+  mid_yellow.r = 1.0f;
+  mid_yellow.g = 1.0f;
+  mid_yellow.a = 1.0f;
+  std_msgs::msg::ColorRGBA far_green;
+  far_green.g = 1.0f;
+  far_green.a = 1.0f;
+
+  const std::vector<std_msgs::msg::ColorRGBA> colors{near_red, mid_yellow, far_green};
+
+  const auto negative = morpheus_collision::interpolateContactColor(-0.1, colors);
+  EXPECT_FLOAT_EQ(negative.r, 1.0f);
+  EXPECT_FLOAT_EQ(negative.g, 0.0f);
+
+  // sqrt(0.050 / 0.200) = 0.5 -> color_proportion = 0.5 -> lands on mid_yellow
+  const auto mid = morpheus_collision::interpolateContactColor(0.200, colors);
+  EXPECT_NEAR(mid.r, 1.0f, 1e-5f);
+  EXPECT_NEAR(mid.g, 1.0f, 1e-5f);
+  EXPECT_NEAR(mid.b, 0.0f, 1e-5f);
+  EXPECT_NEAR(mid.a, 1.0f, 1e-5f);
+}

@@ -32,7 +32,13 @@ from scipy.spatial.transform import Rotation as R
 class Analysis:
     """Offline analyzer and 3D visualizer for morpheus_data synchronized CSV logs."""
 
-    def __init__(self, filename: Optional[str] = None, out_dir: str = '/root/ros2_ws/src/morpheus_analysis/analysis'):
+    def __init__(self, filename: Optional[str] = None, out_dir: Optional[str] = None):
+        if out_dir is None:
+            out_dir = (
+                '/root/ros2_ws/src/morpheus_analysis/analysis'
+                if os.path.isdir('/root/ros2_ws')
+                else os.path.expanduser('~/morpheus_analysis')
+            )
         self.filename = filename
         self.out_dir = out_dir
         self.headers: List[str] = []
@@ -107,14 +113,25 @@ class Analysis:
         if scalar_cols:
             plt.figure('Scalar Metrics')
             for col in scalar_cols:
-                vals = [float(r[col]) if r.get(col) else np.nan for r in self.rows[:len(t)]]
+                vals = []
+                for r in self.rows[:len(t)]:
+                    raw = r.get(col, '')
+                    if raw:
+                        try:
+                            vals.append(float(raw))
+                        except ValueError:
+                            vals.append(np.nan)
+                    else:
+                        vals.append(np.nan)
                 plt.plot(t[:len(vals)], vals, label=col)
             plt.xlabel('Time (s)')
             plt.legend(loc='best')
             plt.tight_layout()
 
-        # 2. Plot joint states (both modern pos:[...] and legacy *_joint columns)
-        joint_state_cols = [c for c in self.headers if c.endswith('joint_states')]
+        # 2. Plot joint states & collision torques (pos:[...]|eff:[...] payloads)
+        joint_state_cols = [
+            c for c in self.headers if c.endswith('joint_states') or c.endswith('torques')
+        ]
         for col in joint_state_cols:
             parsed = [self._parse_joint_state_cell(r.get(col, ''))[0] for r in self.rows]
             max_joints = max((len(p) for p in parsed), default=0)
@@ -126,7 +143,7 @@ class Analysis:
                 for j in range(max_joints):
                     plt.plot(t[:len(mat)], mat[:, j], label=f'joint_{j}')
                 plt.xlabel('Time (s)')
-                plt.ylabel('Position (rad)')
+                plt.ylabel('Position / Torque')
                 plt.legend(loc='best')
                 plt.tight_layout()
 
@@ -162,7 +179,13 @@ class Analysis:
             if np.any(valid_quats):
                 rot_mats[valid_quats] = R.from_quat(quats[valid_quats]).as_matrix()
 
-            def update_frame(frame_idx):
+            def update_frame(
+                frame_idx,
+                pos_line=pos_line,
+                axis_lines=axis_lines,
+                positions=positions,
+                rot_mats=rot_mats,
+            ):
                 i = max(1, frame_idx + 1)
                 pos_line.set_data(positions[:i, 0], positions[:i, 1])
                 pos_line.set_3d_properties(positions[:i, 2])
@@ -198,9 +221,14 @@ def main() -> None:
     parser.add_argument('filename', help='Path to recorded CSV file')
     parser.add_argument('--save', action='store_true', help='Save 3D animation as MP4')
     parser.add_argument('--no-show', action='store_true', help='Skip interactive matplotlib window')
+    default_out_dir = (
+        '/root/ros2_ws/src/morpheus_analysis/analysis'
+        if os.path.isdir('/root/ros2_ws')
+        else os.path.expanduser('~/morpheus_analysis')
+    )
     parser.add_argument(
         '--out-dir',
-        default='/root/ros2_ws/src/morpheus_analysis/analysis',
+        default=default_out_dir,
         help='Output directory for saved animations',
     )
     args = parser.parse_args()

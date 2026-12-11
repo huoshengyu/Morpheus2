@@ -30,6 +30,7 @@ def launch_setup(context):
     robot_desc = LaunchConfiguration('robot_description').perform(context)
     robot_desc_semantic = LaunchConfiguration('robot_description_semantic').perform(context)
     kinematics_file = LaunchConfiguration('kinematics_file').perform(context)
+    use_sim_time = LaunchConfiguration('use_sim_time').perform(context).lower() == 'true'
 
     node_params = [
         {'arm_group': LaunchConfiguration('arm_group').perform(context)},
@@ -42,6 +43,7 @@ def launch_setup(context):
         {'attached_collision_object_topic': LaunchConfiguration('attached_collision_object_topic').perform(context)},
         {'collision_object_topic': LaunchConfiguration('collision_object_topic').perform(context)},
         {'octomap_resolution': 0.1},
+        {'use_sim_time': use_sim_time},
     ]
 
     if robot_desc:
@@ -131,6 +133,11 @@ def generate_launch_description():
             name='kinematics_file',
             default_value='',
             description='Path to kinematics.yaml configuration file',
+        ),
+        DeclareLaunchArgument(
+            name='use_sim_time',
+            default_value='false',
+            description='Use simulation clock if true',
         ),
     ]
 

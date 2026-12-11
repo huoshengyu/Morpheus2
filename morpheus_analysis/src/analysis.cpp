@@ -44,13 +44,21 @@ public:
     rows_.clear();
 
     fs::path path(input_path_or_name);
-    if (!path.is_absolute() && !fs::exists(path))
+    if (!fs::exists(path))
     {
-      if (path.extension() != ".csv")
+      fs::path with_ext = path;
+      if (with_ext.extension() != ".csv")
       {
-        path += ".csv";
+        with_ext += ".csv";
       }
-      path = fs::path(data_dir_) / path;
+      if (fs::exists(with_ext))
+      {
+        path = with_ext;
+      }
+      else if (!path.is_absolute())
+      {
+        path = fs::path(data_dir_) / with_ext;
+      }
     }
 
     input_path_ = path;
@@ -94,7 +102,7 @@ public:
       return false;
     }
 
-    fs::path out_dir = input_path_.has_parent_path() ? input_path_.parent_path() : fs::path(data_dir_);
+    fs::path out_dir = input_path_.parent_path().empty() ? fs::path(".") : input_path_.parent_path();
     std::string out_name = "analyze_" + input_path_.filename().string();
     fs::path out_path = out_dir / out_name;
 
@@ -108,7 +116,8 @@ public:
     double t_start = 0.0;
     double t_end = 0.0;
     bool has_timestamps = false;
-    if (!rows_.empty() && !rows_.front().empty() && !rows_.back().empty())
+    if (!headers_.empty() && headers_[0] == "timestamp" &&
+        !rows_.empty() && !rows_.front().empty() && !rows_.back().empty())
     {
       try
       {

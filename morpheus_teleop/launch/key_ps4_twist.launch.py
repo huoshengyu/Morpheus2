@@ -17,20 +17,32 @@
 # ---------------------------------------------------------------------------
 
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import PathJoinSubstitution
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument(name='namespace', default_value=''),
+        DeclareLaunchArgument(name='use_sim_time', default_value='false'),
+        DeclareLaunchArgument(name='frame_id', default_value='base_link'),
+        DeclareLaunchArgument(name='arm_group', default_value='arm'),
+        DeclareLaunchArgument(name='end_effector', default_value='tool0'),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 PathJoinSubstitution(
                     [FindPackageShare('morpheus_teleop'), 'launch', 'key_gamepad_twist.launch.py']
                 )
-            )
+            ),
+            launch_arguments={
+                'namespace': LaunchConfiguration('namespace'),
+                'use_sim_time': LaunchConfiguration('use_sim_time'),
+                'frame_id': LaunchConfiguration('frame_id'),
+                'arm_group': LaunchConfiguration('arm_group'),
+                'end_effector': LaunchConfiguration('end_effector'),
+            }.items(),
         ),
     ])
 

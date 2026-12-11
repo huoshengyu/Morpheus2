@@ -17,11 +17,9 @@
 # ---------------------------------------------------------------------------
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
-from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
@@ -46,13 +44,6 @@ def generate_launch_description():
                 {'ee_frame': LaunchConfiguration('ee_frame')},
             ]
         ),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                PathJoinSubstitution(
-                    [FindPackageShare('morpheus_trajectory'), 'launch', 'goal_transform.launch.py']
-                )
-            )
-        )
     ])
 
 

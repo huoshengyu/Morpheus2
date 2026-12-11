@@ -133,3 +133,51 @@ TEST(BandHapticsTest, AxialFallbackSupportsPulseAndSilentModes)
   EXPECT_FALSE(cmd_silent.active);
   EXPECT_EQ(formatBandSerialMessage(cmd_silent), "<M:0>\n");
 }
+
+
+TEST(BandHapticsTest, InvalidGroupAndNonFiniteInputsHandledSafely)
+{
+  morpheus_haptics::BandHapticsConfig cfg;
+  EXPECT_EQ(morpheus_haptics::classifyBandLink("unknown_link_a", "unknown_link_b"), '1');
+
+  const auto bad_low = morpheus_haptics::computeBandCommand('0', 0.03, 0.0, 1.0, 0.0, cfg);
+  EXPECT_FALSE(bad_low.active);
+
+  const auto bad_high = morpheus_haptics::computeBandCommand('4', 0.03, 0.0, 1.0, 0.0, cfg);
+  EXPECT_FALSE(bad_high.active);
+
+  const auto nan_depth = morpheus_haptics::computeBandCommand(
+    '1', std::nan(""), 0.0, 1.0, 0.0, cfg);
+  EXPECT_FALSE(nan_depth.active);
+
+  const auto nan_normal = morpheus_haptics::computeBandCommand(
+    '1', 0.03, 0.0, std::nan(""), std::nan(""), cfg);
+  EXPECT_TRUE(nan_normal.active);
+  for (int duty : nan_normal.duty_pct)
+  {
+    EXPECT_EQ(duty, cfg.axial_fallback_duty_pct);
+  }
+}
+
+TEST(BandHapticsTest, EqualThresholdsAndMinDutyCutoffWorkCorrectly)
+{
+  morpheus_haptics::BandHapticsConfig cfg;
+  cfg.threshold_distance = 0.05;
+  cfg.full_strength_distance = 0.05;
+  cfg.min_pulse_freq_hz = 2.0;
+  cfg.max_pulse_freq_hz = 10.0;
+  cfg.min_duty_threshold_pct = 30;
+  cfg.direction_exponent = 2.0;
+
+  // At 60 degrees in YZ plane, motor 0 (0 deg, cos=0.5 -> dot^2=0.25 -> ~19%)
+  // drops below min_duty_threshold_pct=30, while motor 1 (90 deg, sin=0.866 -> dot^2=0.75) stays active.
+  const auto cmd = morpheus_haptics::computeBandCommand(
+    '2', 0.05, 0.0, 0.5, std::sqrt(3.0) * 0.5, cfg);
+  ASSERT_TRUE(cmd.active);
+  EXPECT_EQ(cmd.group_id, 2);
+  EXPECT_EQ(cmd.period_ms, 100);
+  EXPECT_EQ(cmd.duty_pct[0], 0);
+  EXPECT_GT(cmd.duty_pct[1], 30);
+  EXPECT_EQ(cmd.duty_pct[2], 0);
+  EXPECT_EQ(cmd.duty_pct[3], 0);
+}

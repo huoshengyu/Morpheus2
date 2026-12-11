@@ -51,6 +51,8 @@ def launch_setup(context):
     # MoveIt & Collision arguments
     collision = LaunchConfiguration('collision').perform(context).lower() == 'true'
     collision_haptics = LaunchConfiguration('collision_haptics').perform(context).lower() == 'true'
+    haptics_protocol = LaunchConfiguration('haptics_protocol')
+    silent_on_axial = LaunchConfiguration('silent_on_axial')
     launch_rviz = LaunchConfiguration('launch_rviz').perform(context)
 
     # Experiment & Recording arguments
@@ -217,10 +219,27 @@ def launch_setup(context):
                 'planning_scene_topic': 'monitored_planning_scene',
                 'planning_scene_world_topic': 'planning_scene_world',
                 'planning_scene_service': 'get_planning_scene',
+                'use_sim_time': use_sim_time,
             }.items(),
+        )
+        named_target_node = Node(
+            package='morpheus_trajectory',
+            executable='move_to_named_target_action_server',
+            name='move_to_named_target_action_server',
+            namespace=robot_name,
+            output='screen',
+            parameters=[
+                {
+                    'arm_group': 'interbotix_arm',
+                    'gripper_group': 'interbotix_gripper',
+                    'trajectory_controller': 'arm_controller',
+                    'use_sim_time': use_sim_time.perform(context).lower() == 'true',
+                }
+            ],
         )
         control_nodes.append(moveit_node)
         control_nodes.append(collision_node)
+        control_nodes.append(named_target_node)
 
     # 4. Spawner (Experiment objects)
     if spawner:
@@ -234,7 +253,10 @@ def launch_setup(context):
                         'spawner.launch.py',
                     ])
                 ),
-                launch_arguments={'arm_group': 'interbotix_arm'}.items(),
+                launch_arguments={
+                    'arm_group': 'interbotix_arm',
+                    'use_sim_time': use_sim_time,
+                }.items(),
             ),
         ])
         control_nodes.append(spawner_node)
@@ -253,6 +275,8 @@ def launch_setup(context):
                 'namespace': robot_name,
                 'mock_mode': 'true' if use_mock_hardware else 'false',
                 'arm_type': robot_model,
+                'protocol': haptics_protocol,
+                'silent_on_axial': silent_on_axial,
                 'contact_topic': 'collision/yaw/contact',
                 'joint_state_topic': 'joint_states',
             }.items(),
@@ -310,7 +334,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'controller',
             default_value='gamepad',
-            choices=['gamepad', 'ps4', 'keyboard', 'xbox', 'leader_follower', 'factr', 'none'],
+            choices=['gamepad', 'ps4', 'keyboard', 'xbox', 'xbox360', 'leader_follower', 'factr', 'none'],
             description='Teleoperation controller interface',
         ),
         DeclareLaunchArgument(
@@ -344,6 +368,17 @@ def generate_launch_description():
             'collision_haptics',
             default_value='false',
             description='Launch haptic serial feedback',
+        ),
+        DeclareLaunchArgument(
+            'haptics_protocol',
+            default_value='sleeve',
+            choices=['sleeve', 'band', 'vibro_band'],
+            description="Haptic feedback serial protocol ('sleeve' or 'band'/'vibro_band')",
+        ),
+        DeclareLaunchArgument(
+            'silent_on_axial',
+            default_value='false',
+            description='Stay silent on purely axial (+/-X) contact when using band haptics',
         ),
         DeclareLaunchArgument(
             'launch_rviz',

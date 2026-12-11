@@ -59,16 +59,10 @@ public:
   std::shared_ptr<moveit::planning_interface::MoveGroupInterface> move_group_interface_;
   std::shared_ptr<moveit::planning_interface::PlanningSceneInterface> planning_scene_interface_;
 
-  rclcpp::Publisher<moveit_msgs::msg::CollisionObject>::SharedPtr collision_object_publisher_;   // Unnecessary, as objects can be spawned via the planning scene interface
-
-  rclcpp::Publisher<moveit_msgs::msg::AttachedCollisionObject>::SharedPtr
-    attached_collision_object_publisher_;
   std::vector<moveit_msgs::msg::AttachedCollisionObject> attached_collision_object_vector_;
 
   rclcpp::Publisher<moveit_msgs::msg::PlanningScene>::SharedPtr planning_scene_fake_publisher_;
   std::shared_ptr<planning_scene_monitor::PlanningSceneMonitor> planning_scene_fake_monitor_;
-
-  rclcpp::Publisher<moveit_msgs::msg::PlanningScene>::SharedPtr planning_scene_diff_publisher_;
 
   rclcpp::Subscription<moveit_msgs::msg::CollisionObject>::SharedPtr spawner_msg_subscription_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr spawner_preset_subscription_;
@@ -84,6 +78,7 @@ public:
     // Declare variables for identifying robot vs environment
   std::string arm_group_;
   std::string attach_link_{"tool0"};
+  std::size_t next_object_id_{0};
 
   void spawner_msg_subscription_callback(const moveit_msgs::msg::CollisionObject::SharedPtr msg);
   void spawner_preset_subscription_callback(const std_msgs::msg::String::SharedPtr msg);

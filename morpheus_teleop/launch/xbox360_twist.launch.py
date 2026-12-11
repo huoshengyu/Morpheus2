@@ -24,6 +24,7 @@ from launch_ros.substitutions import FindPackageShare
 
 
 def launch_setup(context):
+    namespace = LaunchConfiguration('namespace')
     use_sim_time = LaunchConfiguration('use_sim_time')
     frame_id = LaunchConfiguration('frame_id')
     arm_group = LaunchConfiguration('arm_group')
@@ -36,6 +37,7 @@ def launch_setup(context):
             )
         ),
         launch_arguments={
+            'namespace': namespace,
             'controller_type': 'xbox360',
             'use_sim_time': use_sim_time,
             'frame_id': frame_id,
@@ -49,6 +51,11 @@ def launch_setup(context):
 
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument(
+            name='namespace',
+            default_value='',
+            description='Namespace for the node and topics',
+        ),
         DeclareLaunchArgument(
             name='use_sim_time',
             default_value='false',

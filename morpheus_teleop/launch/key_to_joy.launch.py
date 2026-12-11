@@ -26,14 +26,16 @@ from launch_ros.actions import Node
 
 def launch_setup(context):
     namespace = LaunchConfiguration('namespace').perform(context)
+    use_sim_time = LaunchConfiguration('use_sim_time').perform(context).lower() == 'true'
 
     key_to_joy = Node(
-            package='morpheus_teleop',
-            namespace=namespace,
-            executable='key_to_joy.py',
-            name='key_to_joy',
-            output='screen'
-        )
+        package='morpheus_teleop',
+        namespace=namespace,
+        executable='key_to_joy.py',
+        name='key_to_joy',
+        output='screen',
+        parameters=[{'use_sim_time': use_sim_time}],
+    )
 
     return [key_to_joy]
 
@@ -43,6 +45,10 @@ def generate_launch_description():
         DeclareLaunchArgument(
             name='namespace',
             default_value='',
+        ),
+        DeclareLaunchArgument(
+            name='use_sim_time',
+            default_value='false',
         ),
     ]
 

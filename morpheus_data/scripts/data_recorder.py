@@ -354,6 +354,19 @@ class DataRecorder(Node):
                 err = self.bag_process.stderr.read().decode(errors='replace').strip()
                 self.get_logger().error(f"rosbag2 exited immediately with code {ret}: {err}")
                 self.bag_process = None
+            else:
+                def _drain_stderr(proc):
+                    try:
+                        for raw_line in proc.stderr:
+                            line = raw_line.decode(errors='replace').strip()
+                            if line:
+                                self.get_logger().debug(f"[rosbag2] {line}")
+                    except Exception:
+                        pass
+
+                threading.Thread(
+                    target=_drain_stderr, args=(self.bag_process,), daemon=True
+                ).start()
         except Exception as e:
             self.get_logger().error(f"Failed to start rosbag2: {e}")
 

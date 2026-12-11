@@ -20,6 +20,9 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # ---------------------------------------------------------------------------
 
+import os
+
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -68,8 +71,21 @@ def launch_setup(context):
     tool_tcp_port = LaunchConfiguration("tool_tcp_port")
     update_rate_config_file = LaunchConfiguration("update_rate_config_file")
     
+    tf_prefix_str = LaunchConfiguration("tf_prefix").perform(context)
+    ur_type_str = ur_type.perform(context)
+    ee_str = ee_type.perform(context)
     clean_robot_name = robot_name.perform(context).strip('/')
     robot_namespace = PushRosNamespace(f"/{clean_robot_name}" if clean_robot_name else "")
+
+    driver_share = get_package_share_directory("morpheus_driver")
+    controllers_file_str = controllers_file.perform(context).strip()
+    if not controllers_file_str:
+        ur_ctrl_candidate = os.path.join(driver_share, "config", "ur", ur_type_str, "ur_controllers.yaml")
+        controllers_file_str = (
+            ur_ctrl_candidate
+            if os.path.isfile(ur_ctrl_candidate)
+            else os.path.join(driver_share, "config", "ur", "ur5e", "ur_controllers.yaml")
+        )
 
     # ---------------------------------------------------------------------------
     # 1. Controller Manager (ros2_control Node)
@@ -83,13 +99,16 @@ def launch_setup(context):
             ),
             "overruns.print_warnings": NotSubstitution(LaunchConfiguration("headless_mode")),
         },
-        ParameterFile(controllers_file, allow_substs=True),
+        ParameterFile(controllers_file_str, allow_substs=True),
         # We use the tf_prefix as substitution in there, so that's why we keep it as an
         # argument for this launchfile
     ]
-    if ee_type.perform(context):
-        ee_controllers_file = PathJoinSubstitution(
-            [FindPackageShare("morpheus_driver"), "config", "ur", "ur5e", ee_type.perform(context) + "_controllers.yaml"]
+    if ee_str:
+        ee_candidate = os.path.join(driver_share, "config", "ur", ur_type_str, f"{ee_str}_controllers.yaml")
+        ee_controllers_file = (
+            ee_candidate
+            if os.path.isfile(ee_candidate)
+            else os.path.join(driver_share, "config", "ur", "ur5e", f"{ee_str}_controllers.yaml")
         )
         control_params.append(ParameterFile(ee_controllers_file, allow_substs=True))
     control_node = Node(
@@ -272,7 +291,7 @@ def launch_setup(context):
         controllers_active.remove("tcp_pose_broadcaster")
     
     ee_nodes = []
-    if ee_type.perform(context) == "robotiq":
+    if ee_str == "robotiq":
         controllers_active.append("robotiq_activation_controller")
         controllers_active.append("robotiq_gripper_controller")
         robotiq_control = Node(
@@ -284,13 +303,13 @@ def launch_setup(context):
                 {
                     "gripper_command_topic": "gripper_command",
                     "joint_state_topic": "joint_states",
-                    "gripper_joint": "robotiq_85_left_knuckle_joint",
+                    "gripper_joint": f"{tf_prefix_str}robotiq_85_left_knuckle_joint",
                     "use_sim_time": use_sim_time_bool,
                 },
             ],
         )
         ee_nodes.append(robotiq_control)
-    elif ee_type.perform(context) == "onrobot":
+    elif ee_str == "onrobot":
         controllers_active.append("onrobot_gripper_controller")
         onrobot_control = Node(
             package="morpheus_driver",
@@ -301,7 +320,7 @@ def launch_setup(context):
                 {
                     "gripper_command_topic": "gripper_command",
                     "joint_state_topic": "joint_states",
-                    "gripper_joint": "finger_width",
+                    "gripper_joint": f"{tf_prefix_str}finger_width",
                     "use_sim_time": use_sim_time_bool,
                 },
             ],
@@ -316,6 +335,21 @@ def launch_setup(context):
     # ---------------------------------------------------------------------------
     # 4. Robot State Publisher & Description
     # ---------------------------------------------------------------------------
+    connection_type_val = LaunchConfiguration("connection_type").perform(context)
+    gripper_ip_val = LaunchConfiguration("gripper_ip").perform(context).strip()
+    gripper_port_val = LaunchConfiguration("gripper_port").perform(context).strip()
+    tool_tcp_port_val = LaunchConfiguration("tool_tcp_port").perform(context).strip()
+
+    if not gripper_ip_val:
+        gripper_ip_val = "192.168.1.1" if ee_str == "onrobot" else robot_ip.perform(context)
+    if not gripper_port_val:
+        if ee_str == "onrobot":
+            gripper_port_val = "502"
+        elif ee_str == "robotiq":
+            gripper_port_val = "63352" if tool_tcp_port_val == "54321" else tool_tcp_port_val
+        else:
+            gripper_port_val = tool_tcp_port_val
+
     rsp = IncludeLaunchDescription(
         AnyLaunchDescriptionSource(description_launchfile),
         launch_arguments={
@@ -323,6 +357,31 @@ def launch_setup(context):
             "ur_type": ur_type,
             "ee_type": ee_type,
             "description_file": description_file,
+            "tf_prefix": tf_prefix_str,
+            "use_mock_hardware": use_mock_hardware,
+            "mock_sensor_commands": LaunchConfiguration("mock_sensor_commands"),
+            "headless_mode": LaunchConfiguration("headless_mode"),
+            "safety_limits": LaunchConfiguration("safety_limits"),
+            "safety_pos_margin": LaunchConfiguration("safety_pos_margin"),
+            "safety_k_position": LaunchConfiguration("safety_k_position"),
+            "use_tool_communication": LaunchConfiguration("use_tool_communication"),
+            "tool_parity": LaunchConfiguration("tool_parity"),
+            "tool_baud_rate": LaunchConfiguration("tool_baud_rate"),
+            "tool_stop_bits": LaunchConfiguration("tool_stop_bits"),
+            "tool_rx_idle_chars": LaunchConfiguration("tool_rx_idle_chars"),
+            "tool_tx_idle_chars": LaunchConfiguration("tool_tx_idle_chars"),
+            "tool_device_name": LaunchConfiguration("tool_device_name"),
+            "tool_tcp_port": LaunchConfiguration("tool_tcp_port"),
+            "tool_voltage": LaunchConfiguration("tool_voltage"),
+            "reverse_ip": LaunchConfiguration("reverse_ip"),
+            "script_command_port": LaunchConfiguration("script_command_port"),
+            "reverse_port": LaunchConfiguration("reverse_port"),
+            "script_sender_port": LaunchConfiguration("script_sender_port"),
+            "trajectory_port": LaunchConfiguration("trajectory_port"),
+            "connection_type": connection_type_val,
+            "ip_address": gripper_ip_val,
+            "port": gripper_port_val,
+            "use_sim_time": use_sim_time,
         }.items(),
     )
 
@@ -333,8 +392,8 @@ def launch_setup(context):
         output="screen",
         parameters=[
             {
-                "world_frame": "base_link",
-                "ee_frame": "tool0",
+                "world_frame": f"{tf_prefix_str}base_link",
+                "ee_frame": f"{tf_prefix_str}tool0",
                 "publish_rate_hz": 50.0,
                 "pose_topic": "ee_pose",
                 "use_sim_time": use_sim_time_bool,
@@ -438,10 +497,8 @@ def generate_launch_description():
     declared_arguments.append(
         DeclareLaunchArgument(
             "controllers_file",
-            default_value=PathJoinSubstitution(
-                [FindPackageShare("morpheus_driver"), "config", "ur", "ur5e","ur_controllers.yaml"]
-            ),
-            description="YAML file with the controllers configuration.",
+            default_value="",
+            description="YAML file with the controllers configuration (auto-selects config/ur/<ur_type>/ur_controllers.yaml with ur5e fallback when empty).",
         )
     )
     declared_arguments.append(
@@ -687,6 +744,27 @@ def generate_launch_description():
             "blocking_read",
             default_value="false",
             description="Block in read() effectively synchronizing the driver with the robot controller.",
+        )
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument(
+            "connection_type",
+            default_value="tcp",
+            description="Gripper connection interface type ('tcp' or 'serial').",
+        )
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument(
+            "gripper_ip",
+            default_value="",
+            description="IP address for gripper controller (defaults to 192.168.1.1 for OnRobot Compute Box, or robot_ip otherwise).",
+        )
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument(
+            "gripper_port",
+            default_value="",
+            description="TCP port for gripper controller (defaults to 502 for OnRobot, 63352 for Robotiq, or tool_tcp_port otherwise).",
         )
     )
     return LaunchDescription(declared_arguments + [OpaqueFunction(function=launch_setup)])

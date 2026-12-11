@@ -184,8 +184,13 @@ void apply_command(uint8_t group, unsigned long period, const uint8_t duties[MOT
     return;
   }
 
+  unsigned long nowMs = millis();
   if (!motorsOn || activeGroup != group) {
-    phaseStartMs = millis();
+    phaseStartMs = nowMs;
+  } else if (periodMs > 0 && period != periodMs) {
+    unsigned long prevElapsed = (nowMs - phaseStartMs) % periodMs;
+    unsigned long newElapsed = (prevElapsed * period) / periodMs;
+    phaseStartMs = nowMs - newElapsed;
   }
 
   motorsOn = true;

@@ -60,6 +60,7 @@ WORKDIR /root/ros2_ws/
 ENV VIRTUAL_ENV=/root/ros2_ws/.venv
 RUN python3 -m venv ${VIRTUAL_ENV} --system-site-packages --symlinks
 
+# Install Python packages into the venv (pygame-ce supersedes legacy pygame; ros-jazzy-pinocchio provides Jazzy bindings)
 COPY requirements.txt /tmp/morpheus-requirements.txt
 COPY submodules/gello_software/requirements.txt /tmp/gello-requirements.txt
 RUN ${VIRTUAL_ENV}/bin/python3 -m pip install --upgrade pip \
@@ -88,7 +89,7 @@ RUN source /opt/ros/${ROS_DISTRO}/setup.bash \
 # Source the workspace setup files and expose the venv after the ROS build
 RUN echo "source /root/ros2_ws/install/setup.bash" >> ~/.bashrc
 ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
-ENV PYTHONPATH="${VIRTUAL_ENV}/lib/python3.12/site-packages"
+ENV PYTHONPATH="${VIRTUAL_ENV}/lib/python3.12/site-packages${PYTHONPATH:+:${PYTHONPATH}}"
 
 # Install editable GELLO and Dynamixel packages after source is available
 RUN ${VIRTUAL_ENV}/bin/python3 -m pip install --no-cache-dir -e ./src/submodules/gello_software/. --use-pep517 \
@@ -96,18 +97,5 @@ RUN ${VIRTUAL_ENV}/bin/python3 -m pip install --no-cache-dir -e ./src/submodules
 
 # Configure display access (Unsets variable. Setting it may cause Rviz to fail.)
 # RUN echo "unset LIBGL_ALWAYS_INDIRECT" >> ~/.bashrc
-# Disable hardware acceleration to reduce Rviz graphical issues
+# Disable hardware acceleration if needed for software-rendered RViz
 # RUN echo "export LIBGL_ALWAYS_SOFTWARE=1" >> ~/.bashrc
-
-# Install Trossen Interbotix software
-# WORKDIR /root/ros2_ws/src/trossen
-# RUN sudo apt install curl
-# RUN curl 'https://raw.githubusercontent.com/Interbotix/interbotix_ros_manipulators/main/interbotix_ros_xsarms/install/amd64/xsarm_amd64_install.sh' > xsarm_amd64_install.sh
-# RUN chmod +x xsarm_amd64_install.sh
-# RUN ./xsarm_amd64_install.sh -d $ROS_DISTRO -n
-# Restore workdir
-# WORKDIR /root/ros2_ws/
-
-# Set udev rules
-# COPY ./trossen/99-interbotix-udev.rules /etc/udev/rules.d/99-interbotix-udev.rules
-# RUN sudo service udev restart && sudo udevadm control --reload-rules && udevadm trigger

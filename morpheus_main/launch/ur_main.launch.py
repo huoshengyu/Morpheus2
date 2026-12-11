@@ -41,6 +41,10 @@ def launch_setup(context):
 
     # End effector arguments
     ee_type = LaunchConfiguration("ee_type")
+    connection_type = LaunchConfiguration("connection_type")
+    gripper_ip = LaunchConfiguration("gripper_ip")
+    gripper_port = LaunchConfiguration("gripper_port")
+    tool_tcp_port = LaunchConfiguration("tool_tcp_port")
 
     # Control arguments
     controller = LaunchConfiguration("controller").perform(context)
@@ -52,6 +56,8 @@ def launch_setup(context):
     # MoveIt & Collision arguments
     collision = LaunchConfiguration("collision").perform(context)
     collision_haptics = LaunchConfiguration("collision_haptics").perform(context).lower() == "true"
+    haptics_protocol = LaunchConfiguration("haptics_protocol")
+    silent_on_axial = LaunchConfiguration("silent_on_axial")
     launch_rviz = LaunchConfiguration("launch_rviz").perform(context)
 
     # Experiment & Recording arguments
@@ -84,6 +90,10 @@ def launch_setup(context):
             "use_mock_hardware": use_mock_hardware,
             "use_sim_time": use_sim_time,
             "launch_rviz": launch_rviz,
+            "connection_type": connection_type,
+            "gripper_ip": gripper_ip,
+            "gripper_port": gripper_port,
+            "tool_tcp_port": tool_tcp_port,
         }.items(),
     )
 
@@ -190,10 +200,32 @@ def launch_setup(context):
             launch_arguments={
                 "arm_group": arm_group,
                 "gripper_group": gripper_group,
+                "planning_scene_topic": "monitored_planning_scene",
+                "use_sim_time": use_sim_time,
             }.items(),
+        )
+        traj_ctrl_name = (
+            "joint_trajectory_controller"
+            if use_mock_hardware.perform(context).lower() == "true"
+            else "scaled_joint_trajectory_controller"
+        )
+        named_target_node = Node(
+            package="morpheus_trajectory",
+            executable="move_to_named_target_action_server",
+            name="move_to_named_target_action_server",
+            output="screen",
+            parameters=[
+                {
+                    "arm_group": arm_group,
+                    "gripper_group": gripper_group,
+                    "trajectory_controller": traj_ctrl_name,
+                    "use_sim_time": use_sim_time.perform(context).lower() == "true",
+                }
+            ],
         )
         control_nodes.append(moveit_node)
         control_nodes.append(collision_node)
+        control_nodes.append(named_target_node)
 
     # 4. Spawner (Experiment objects)
     if spawner:
@@ -203,7 +235,10 @@ def launch_setup(context):
                     [FindPackageShare("morpheus_spawner"), "launch", "spawner.launch.py"]
                 )
             ),
-            launch_arguments={"arm_group": arm_group}.items(),
+            launch_arguments={
+                "arm_group": arm_group,
+                "use_sim_time": use_sim_time,
+            }.items(),
         )
         control_nodes.append(spawner_node)
 
@@ -218,6 +253,8 @@ def launch_setup(context):
             launch_arguments={
                 "mock_mode": "true" if use_mock_hardware.perform(context).lower() == "true" else "false",
                 "arm_type": ur_type,
+                "protocol": haptics_protocol,
+                "silent_on_axial": silent_on_axial,
                 "contact_topic": "collision/yaw/contact",
                 "joint_state_topic": "joint_states",
             }.items(),
@@ -301,6 +338,26 @@ def generate_launch_description():
             ],
             default_value="",
         ),
+        DeclareLaunchArgument(
+            "connection_type",
+            default_value="tcp",
+            description="Gripper connection interface type ('tcp' or 'serial').",
+        ),
+        DeclareLaunchArgument(
+            "gripper_ip",
+            default_value="",
+            description="Optional override IP for TCP gripper (defaults to 192.168.1.1 for onrobot).",
+        ),
+        DeclareLaunchArgument(
+            "gripper_port",
+            default_value="",
+            description="Optional override TCP port for gripper (defaults to 502 for onrobot, 63352 for robotiq).",
+        ),
+        DeclareLaunchArgument(
+            "tool_tcp_port",
+            default_value="54321",
+            description="UR tool communication TCP port.",
+        ),
         # Control arguments
         DeclareLaunchArgument(
             "controller",
@@ -347,6 +404,17 @@ def generate_launch_description():
             "collision_haptics",
             description="Whether to activate serial haptic feedback on collisions.",
             default_value="false",
+        ),
+        DeclareLaunchArgument(
+            "haptics_protocol",
+            default_value="sleeve",
+            choices=["sleeve", "band", "vibro_band"],
+            description="Haptic feedback serial protocol ('sleeve' or 'band'/'vibro_band').",
+        ),
+        DeclareLaunchArgument(
+            "silent_on_axial",
+            default_value="false",
+            description="Stay silent on purely axial (+/-X) contact when using band haptics.",
         ),
         DeclareLaunchArgument(
             "launch_rviz",

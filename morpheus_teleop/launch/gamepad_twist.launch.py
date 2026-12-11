@@ -58,6 +58,7 @@ def launch_setup(context):
             name='joy_node',
             output='screen',
             parameters=[
+                {'use_sim_time': use_sim_time.perform(context).lower() == 'true'},
                 {'device_id': device_id},
                 {'device_name': device_name},
                 {'deadzone': deadzone},

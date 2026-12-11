@@ -60,21 +60,27 @@ class RobotiqSocketController(Node, RobotiqGripper):
     def _gripper_command_callback(self, msg: JointState) -> None:
         """Handle incoming gripper command messages."""
         try:
-            if len(msg.position) == 0 and len(msg.velocity) == 0 and len(msg.effort) == 0:
+            if len(msg.position) == 0:
                 return
-            self.get_logger().debug(f'Received gripper command: position={msg.position[0]:.3f}m, velocity={msg.velocity[0]:.3f}mm/s, effort={msg.effort[0]:.1f}N')
+            pos = msg.position[0]
+            vel = msg.velocity[0] if len(msg.velocity) > 0 else self.get_parameter('max_velocity').value
+            eff = msg.effort[0] if len(msg.effort) > 0 else self.get_parameter('max_effort').value
+            self.get_logger().debug(
+                f'Received gripper command: position={pos:.3f}m, '
+                f'velocity={vel:.3f}mm/s, effort={eff:.1f}N'
+            )
             self.move(
-                position=msg.position[0],
-                speed=msg.velocity[0],
-                force=msg.effort[0],
+                position=pos,
+                speed=vel,
+                force=eff,
             )
         except Exception as e:
             self.get_logger().warn(f'Error processing gripper command: {e}')
-    
-    
+
+
 def main(args=None):
+    gripper = None
     try:
-        # Connect to the controller
         rclpy.init(args=args)
         gripper = RobotiqSocketController()
         gripper.connect(
@@ -82,20 +88,14 @@ def main(args=None):
             port=int(gripper.get_parameter('robot_port').value),
         )
         gripper.activate()
-        print(gripper.get_current_position())
-        gripper.move_and_wait_for_pos(20, 255, 1)
-        time.sleep(0.2)
-        print(gripper.get_current_position())
-        gripper.move_and_wait_for_pos(130, 255, 1)
-        time.sleep(0.2)
-        print(gripper.get_current_position())
-        gripper.move_and_wait_for_pos(20, 255, 1)
-        time.sleep(0.2)
-        print(gripper.get_current_position())
-        
         rclpy.spin(gripper)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    finally:
+        if gripper is not None:
+            gripper.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 if __name__ == "__main__":
     main()

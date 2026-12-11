@@ -25,12 +25,15 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   <maintainer email="bshuo@ucdavis.edu">Brian Sanyu Huo</maintainer>
   <license>GPL-3.0-or-later</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
-  <depend>rclpy</depend>
   <depend>rclcpp</depend>
+  <exec_depend>ffmpeg</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-matplotlib</exec_depend>
   <exec_depend>python3-scipy</exec_depend>
   <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>ament_index_python</test_depend>
   <export>
     <build_type>ament_cmake</build_type>
   </export>

@@ -78,7 +78,6 @@ class TrajectoryNode : public rclcpp::Node
         rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr goal_direction_publisher_;
         rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr goal_vector_publisher_; //For the directional distance
         visualization_msgs::msg::MarkerArray trajectory_marker_array_;
-        moveit_visual_tools::MoveItVisualToolsPtr visual_tools_;
 
         // Move group names
         std::string arm_group_;
@@ -203,7 +202,7 @@ class TrajectoryNode : public rclcpp::Node
             }
 
             // Start the PlanningSceneMonitor
-            planning_scene_monitor_->startSceneMonitor("move_group/monitored_planning_scene");
+            planning_scene_monitor_->startSceneMonitor("monitored_planning_scene");
             planning_scene_monitor_->startWorldGeometryMonitor();
             planning_scene_monitor_->startStateMonitor("joint_states");
 
@@ -406,9 +405,6 @@ class TrajectoryNode : public rclcpp::Node
                 return shared_from_this();
             }
 
-            visual_tools_ = std::make_shared<moveit_visual_tools::MoveItVisualTools>(
-                shared_from_this(), "/world", "visualization_marker_array", planning_scene_monitor_);
-
             segment_index_ = 0;
             segment_swapped_ = false;
 
@@ -441,7 +437,7 @@ class TrajectoryNode : public rclcpp::Node
             if (use_gello)
             {
                 gello_subscription_ = this->create_subscription<sensor_msgs::msg::JointState>(
-                    "gello/joint_state", 10, std::bind(&TrajectoryNode::gelloCallback, this, std::placeholders::_1));
+                    "gello/joint_states", 10, std::bind(&TrajectoryNode::gelloCallback, this, std::placeholders::_1));
             }
 
             using namespace std::chrono_literals;
@@ -865,15 +861,7 @@ class TrajectoryNode : public rclcpp::Node
                 point_B.y = translation_B[1];
                 point_B.z = translation_B[2];
 
-                // If this is the target segment, increase the alpha
-                if (segment_index_ > 0 && i == segment_index_ - 1)
-                {
-                    traj_color.a = 0.5;
-                }
-                else
-                {
-                    traj_color.a = 0.25;
-                }
+                traj_color.a = 0.5;
 
                 // Create a marker for this segment AB
                 std::vector<geometry_msgs::msg::Point> points; // Put points in the array type accepted by Marker
@@ -1040,7 +1028,10 @@ class TrajectoryNode : public rclcpp::Node
             ss << string;
             std::string token;
             while (std::getline(ss, token, delimiter)) {
-                tokens.push_back(token);
+                if (!token.empty())
+                {
+                    tokens.push_back(token);
+                }
             }
             return tokens;
         }

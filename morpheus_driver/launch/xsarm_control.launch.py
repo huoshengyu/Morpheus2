@@ -194,6 +194,28 @@ def launch_setup(context, *args, **kwargs):
     )
     nodes_to_start.append(spawn_gripper_controller_node)
 
+    gripper_action_bridge_node = Node(
+        package='morpheus_driver',
+        executable='gripper_action_controller.py',
+        name='gripper_action_controller',
+        namespace=robot_name_launch_arg,
+        output='screen',
+        parameters=[
+            {
+                'action_name': 'gripper_controller/gripper_cmd',
+                'gripper_command_topic': 'gripper_command',
+                'joint_state_topic': 'joint_states',
+                'gripper_joint': 'left_finger',
+                'open_position': 0.057,
+                'closed_position': 0.021,
+                'max_velocity': 1.0,
+                'max_effort': 5.0,
+                'use_sim_time': use_sim_time_param,
+            }
+        ],
+    )
+    nodes_to_start.append(gripper_action_bridge_node)
+
     # Arm controllers: Cartesian teleop, Joint trajectory, or Forward position (FACTR)
     # Active controller is started immediately; alternative arm controllers are loaded inactive
     # so MoveIt or teleoperation can switch seamlessly without spawning during runtime

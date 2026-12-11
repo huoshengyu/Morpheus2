@@ -20,6 +20,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -100,9 +101,19 @@ def generate_launch_description():
             description='Minimum ON duration (ms) for active band motors to overcome ERM inertia',
         ),
         DeclareLaunchArgument(
+            'min_duty_threshold_pct',
+            default_value='8',
+            description='Minimum angular duty cycle (%) below which peripheral motors stay off',
+        ),
+        DeclareLaunchArgument(
             'direction_exponent',
             default_value='1.0',
             description='Angular cosine sharpness exponent for duty-cycle gradation',
+        ),
+        DeclareLaunchArgument(
+            'min_radial_norm',
+            default_value='0.05',
+            description='Minimum radial (ny, nz) norm below which contact is treated as axial',
         ),
         DeclareLaunchArgument(
             'silent_on_axial',
@@ -127,23 +138,43 @@ def generate_launch_description():
         name='collision_serial',
         namespace=LaunchConfiguration('namespace'),
         parameters=[{
-            'serial_port': LaunchConfiguration('serial_port'),
-            'baud_rate': LaunchConfiguration('baud_rate'),
-            'mock_mode': LaunchConfiguration('mock_mode'),
-            'arm_type': LaunchConfiguration('arm_type'),
-            'protocol': LaunchConfiguration('protocol'),
-            'contact_topic': LaunchConfiguration('contact_topic'),
-            'joint_state_topic': LaunchConfiguration('joint_state_topic'),
-            'threshold_distance': LaunchConfiguration('threshold_distance'),
-            'filter_sleep_state': LaunchConfiguration('filter_sleep_state'),
-            'full_strength_distance': LaunchConfiguration('full_strength_distance'),
-            'min_pulse_freq_hz': LaunchConfiguration('min_pulse_freq_hz'),
-            'max_pulse_freq_hz': LaunchConfiguration('max_pulse_freq_hz'),
-            'max_duty_pct': LaunchConfiguration('max_duty_pct'),
-            'min_on_time_ms': LaunchConfiguration('min_on_time_ms'),
-            'direction_exponent': LaunchConfiguration('direction_exponent'),
-            'silent_on_axial': LaunchConfiguration('silent_on_axial'),
-            'axial_fallback_duty_pct': LaunchConfiguration('axial_fallback_duty_pct'),
+            'serial_port': ParameterValue(LaunchConfiguration('serial_port'), value_type=str),
+            'baud_rate': ParameterValue(LaunchConfiguration('baud_rate'), value_type=int),
+            'mock_mode': ParameterValue(LaunchConfiguration('mock_mode'), value_type=bool),
+            'arm_type': ParameterValue(LaunchConfiguration('arm_type'), value_type=str),
+            'protocol': ParameterValue(LaunchConfiguration('protocol'), value_type=str),
+            'contact_topic': ParameterValue(LaunchConfiguration('contact_topic'), value_type=str),
+            'joint_state_topic': ParameterValue(LaunchConfiguration('joint_state_topic'), value_type=str),
+            'threshold_distance': ParameterValue(LaunchConfiguration('threshold_distance'), value_type=float),
+            'filter_sleep_state': ParameterValue(LaunchConfiguration('filter_sleep_state'), value_type=bool),
+            'full_strength_distance': ParameterValue(
+                LaunchConfiguration('full_strength_distance'), value_type=float
+            ),
+            'min_pulse_freq_hz': ParameterValue(
+                LaunchConfiguration('min_pulse_freq_hz'), value_type=float
+            ),
+            'max_pulse_freq_hz': ParameterValue(
+                LaunchConfiguration('max_pulse_freq_hz'), value_type=float
+            ),
+            'max_duty_pct': ParameterValue(LaunchConfiguration('max_duty_pct'), value_type=int),
+            'min_on_time_ms': ParameterValue(
+                LaunchConfiguration('min_on_time_ms'), value_type=float
+            ),
+            'min_duty_threshold_pct': ParameterValue(
+                LaunchConfiguration('min_duty_threshold_pct'), value_type=int
+            ),
+            'direction_exponent': ParameterValue(
+                LaunchConfiguration('direction_exponent'), value_type=float
+            ),
+            'min_radial_norm': ParameterValue(
+                LaunchConfiguration('min_radial_norm'), value_type=float
+            ),
+            'silent_on_axial': ParameterValue(
+                LaunchConfiguration('silent_on_axial'), value_type=bool
+            ),
+            'axial_fallback_duty_pct': ParameterValue(
+                LaunchConfiguration('axial_fallback_duty_pct'), value_type=int
+            ),
             'group_angle_offsets_deg': LaunchConfiguration('group_angle_offsets_deg'),
         }],
         output='screen',

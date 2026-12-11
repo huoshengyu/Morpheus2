@@ -116,14 +116,12 @@ public:
     std::string arm_group_;
     std::string gripper_group_;
     std::string robot_description_topic_;
+    std::string planning_frame_{"world"};
     std::string yaw_joint_;
-    
-    // Declare variables for tracking attached collision objects
-    rclcpp::Subscription<moveit_msgs::msg::PlanningScene>::SharedPtr planning_scene_fake_subscription_;
-    std::vector<moveit_msgs::msg::AttachedCollisionObject> attached_collision_object_vector_;
 
-    // Delcare initialization bool
+    // Initialization state & retry throttle
     bool initialized_ = false;
+    int init_retry_ticks_ = 0;
 
     // Initialize ROS node
     explicit CollisionNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions()) 
@@ -149,10 +147,12 @@ public:
         declare_if_not_declared("monitored_planning_scene_topic", "monitored_planning_scene");
         declare_if_not_declared("robot_description", "");
         declare_if_not_declared("robot_description_semantic", "");
+        declare_if_not_declared("planning_frame", "world");
 
         // Get parameters from ros server, if possible
         arm_group_ = this->get_parameter("arm_group").as_string();
         gripper_group_ = this->get_parameter("gripper_group").as_string();
+        planning_frame_ = this->get_parameter("planning_frame").as_string();
         robot_description_topic_ = this->get_parameter("robot_description_topic").as_string();
         joint_states_topic_ = this->get_parameter("joint_states_topic").as_string();
         attached_collision_object_topic_ = this->get_parameter("attached_collision_object_topic").as_string();
@@ -228,6 +228,7 @@ public:
             return shared_from_this();
         }
 
+        robot_link_vector_.clear();
         if (robot_model->hasJointModelGroup(arm_group_))
         {
             const auto* arm_group_model = robot_model->getJointModelGroup(arm_group_);
@@ -326,8 +327,8 @@ public:
     void getProximityGradientMarkers(const collision_detection::GroupStateRepresentationConstPtr& gsr, visualization_msgs::msg::MarkerArray& arr)
     {
         collision_detection::getProximityGradientMarkers(
-            "world", 
-            "arm",
+            planning_frame_,
+            arm_group_,
             rclcpp::Duration(1,0),
             gsr->link_body_decompositions_,
             gsr->attached_body_decompositions_,
@@ -498,7 +499,8 @@ public:
             return;
         }
 
-        const moveit::core::RobotStateConstPtr& robot_state = std::make_shared<moveit::core::RobotState>(planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getCurrentState());
+        auto robot_state = std::make_shared<moveit::core::RobotState>(
+            planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getCurrentState());
         
         // Preallocate output vector
         poses = EigenSTL::vector_Isometry3d(gsr->gradients_.size());
@@ -614,27 +616,6 @@ public:
             marker.frame_locked = true;
             arr.markers.push_back(marker);
         }
-    }
-
-    Eigen::Isometry3d getRootPoseTip(const moveit::core::RobotStateConstPtr& robot_state, const std::string& link_name)
-    {
-        // Based on MoveIt2's getJacobian() function, which calculates the Jacobian at the root link of the robot model.
-        // We can use the same transformations to get the pose of the link tip in the root frame, which is needed to calculate the offset corresponding to a gradient.
-
-        // Get the joint model group from the current robot state
-        const moveit::core::JointModelGroup* joint_model_group = robot_state->getJointModelGroup(arm_group_);
-
-        // Get the link model of the group root link, and its inverted pose with respect to the RobotModel (URDF) root,
-        // 'root_pose_world'.
-        const moveit::core::JointModel* root_joint_model = joint_model_group->getJointModels().front();
-        const moveit::core::LinkModel* root_link_model = root_joint_model->getParentLinkModel();
-        const Eigen::Isometry3d root_pose_world =
-            root_link_model ? robot_state->getGlobalLinkTransform(root_link_model).inverse() : Eigen::Isometry3d::Identity();
-        
-        // Get the tip pose with respect to the group root link. Append the user-requested offset 'reference_point_position'.
-        const moveit::core::LinkModel* link = robot_state->getLinkModel(link_name);
-        Eigen::Isometry3d root_pose_tip = root_pose_world * robot_state->getGlobalLinkTransform(link);
-        return root_pose_tip;
     }
 
     void loop_once()
@@ -892,7 +873,7 @@ public:
         {
             proximity_points.push_back(pose.translation());
         }
-        getProximityForceMarkers("world", "forces", rclcpp::Duration(1,0), proximity_forces_, proximity_points, arr);
+        getProximityForceMarkers(planning_frame_, "forces", rclcpp::Duration(1,0), proximity_forces_, proximity_points, arr);
         publishMarkers(arr);
     }
 
@@ -927,7 +908,8 @@ public:
             auto robot_model = planning_scene_monitor_->getRobotModel();
             if (robot_model)
             {
-                if (robot_model->hasJointModelGroup(arm_group_))
+                robot_link_vector_.clear();
+        if (robot_model->hasJointModelGroup(arm_group_))
                 {
                     const auto* arm_group_model = robot_model->getJointModelGroup(arm_group_);
                     std::vector<std::string> arm_links = arm_group_model->getLinkModelNames();
@@ -1027,23 +1009,6 @@ public:
         std::string result = key_value_list_str.str();
 
         return result;
-    }
-
-    std::pair<bool, collision_detection::Contact> getNearestContact()
-    {
-        std::pair<bool, collision_detection::Contact> pair;
-        if (!sorted_contacts_.empty())
-        {
-            pair.second = sorted_contacts_[0];
-            pair.first = true;
-        }
-        else
-        {
-            collision_detection::Contact empty_contact;
-            pair.second = empty_contact;
-            pair.first = false;
-        }
-        return pair;
     }
 
     // If contact points from Obstacle to Robot, flip it
@@ -1177,7 +1142,7 @@ public:
         color_far.a = 0.5;
         std::vector<std_msgs::msg::ColorRGBA> colors = {color_near, color_far};
         // Visualize nearest n contacts
-        contactVectorToMarkerArray(nearest_n_contacts, markers, "world", colors, ns_counts);
+        contactVectorToMarkerArray(nearest_n_contacts, markers, planning_frame_, colors, ns_counts);
 
         /*
         // Visualize nearest n relative contacts (for validation, should output same as above)
@@ -1293,14 +1258,19 @@ private:
     // Callback function for timer to perform collision checking and visualization at a fixed rate
     void timerCallback()
     {
-        if (initialized_)
+        if (!initialized_)
         {
-            rclcpp::Time start = this->get_clock()->now();
-            loop_once();
-            rclcpp::Time end = this->get_clock()->now();
-            rclcpp::Duration duration = end - start;
-            RCLCPP_DEBUG(this->get_logger(), "Collision check duration: %f seconds", duration.seconds());
+            if ((++init_retry_ticks_ % 20) == 0)
+            {
+                initialize();
+            }
+            return;
         }
+        rclcpp::Time start = this->get_clock()->now();
+        loop_once();
+        rclcpp::Time end = this->get_clock()->now();
+        rclcpp::Duration duration = end - start;
+        RCLCPP_DEBUG(this->get_logger(), "Collision check duration: %f seconds", duration.seconds());
     }
 }; // class CollisionNode
 } // namespace morpheus_collision

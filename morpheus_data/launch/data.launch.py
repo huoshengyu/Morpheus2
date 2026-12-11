@@ -16,6 +16,8 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # ---------------------------------------------------------------------------
 
+import os
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
@@ -24,6 +26,9 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
+    default_base_dir = (
+        '/root/ros2_ws/data' if os.path.isdir('/root/ros2_ws') else os.path.expanduser('~/morpheus_data')
+    )
     declared_arguments = [
         DeclareLaunchArgument(
             'namespace',
@@ -32,7 +37,7 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'base_dir',
-            default_value='/root/ros2_ws/data',
+            default_value=default_base_dir,
             description='Target directory for CSV and rosbag2 output',
         ),
         DeclareLaunchArgument(
@@ -97,7 +102,7 @@ def generate_launch_description():
             {
                 'subject_id': ParameterValue(LaunchConfiguration('subject_id'), value_type=str),
                 'task_name': ParameterValue(LaunchConfiguration('task_name'), value_type=str),
-                'trial': LaunchConfiguration('trial'),
+                'trial': ParameterValue(LaunchConfiguration('trial'), value_type=int),
                 'auto_start': True,
                 'basename_topic': ParameterValue(
                     LaunchConfiguration('basename_topic'), value_type=str
@@ -118,10 +123,14 @@ def generate_launch_description():
         parameters=[
             {
                 'base_dir': ParameterValue(LaunchConfiguration('base_dir'), value_type=str),
-                'log_rate_hz': LaunchConfiguration('log_rate_hz'),
-                'record_csv': LaunchConfiguration('record_csv'),
-                'record_bag': LaunchConfiguration('record_bag'),
-                'record_all_topics': LaunchConfiguration('record_all_topics'),
+                'log_rate_hz': ParameterValue(
+                    LaunchConfiguration('log_rate_hz'), value_type=float
+                ),
+                'record_csv': ParameterValue(LaunchConfiguration('record_csv'), value_type=bool),
+                'record_bag': ParameterValue(LaunchConfiguration('record_bag'), value_type=bool),
+                'record_all_topics': ParameterValue(
+                    LaunchConfiguration('record_all_topics'), value_type=bool
+                ),
                 'recorded_topics': LaunchConfiguration('recorded_topics'),
                 'basename_topic': ParameterValue(
                     LaunchConfiguration('basename_topic'), value_type=str

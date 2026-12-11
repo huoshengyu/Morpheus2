@@ -19,7 +19,7 @@
 """Unit tests for morpheus_teleop helper utilities."""
 
 from geometry_msgs.msg import TransformStamped, Twist
-from morpheus_teleop.frame_utils import transform_command
+from morpheus_teleop.frame_utils import rearrange_command, transform_command
 from morpheus_teleop.joy_utils import joy_msg_to_dict
 from morpheus_teleop.utils import twist_to_wrench
 import numpy as np
@@ -55,3 +55,37 @@ def test_twist_to_wrench_scaling():
     wrench = twist_to_wrench(twist, scaling_factor=0.5)
     assert np.isclose(wrench.force.x, 1.0)
     assert np.isclose(wrench.torque.z, -2.0)
+
+
+def test_rearrange_command_maps_axes():
+    """Verify rearrange_command rotates linear and angular teleop axes as configured."""
+    result = rearrange_command(np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]))
+    assert np.allclose(result, [1.0, -3.0, 2.0, -5.0, -4.0, 6.0])
+
+
+def test_transform_command_rotates_90_deg_z():
+    """Verify transform_command applies the TF quaternion after sign inversion."""
+    tf = TransformStamped()
+    half_sqrt2 = np.sqrt(0.5)
+    tf.transform.rotation.z = half_sqrt2
+    tf.transform.rotation.w = half_sqrt2
+    result = transform_command(np.array([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]), tf)
+    assert np.allclose(result, [0.0, 1.0, 0.0, 1.0, 0.0, 0.0])
+
+
+def test_joy_msg_to_dict_deadzone_and_short_arrays():
+    """Verify joy_msg_to_dict zeroes deadzoned axes and pads short inputs."""
+    joy = Joy()
+    joy.buttons = [1, 0]
+    joy.axes = [0.02, 1.5]
+    result = joy_msg_to_dict(
+        joy,
+        linear_scale=2.0,
+        input_min=0.05,
+        input_max=1.0,
+        output_max=1.0,
+    )
+    assert result['GRIPPER_PWM_DEC'] == 1
+    assert np.isclose(result['EE_X'], 0.0)
+    assert np.isclose(result['EE_Z'], 1.0)
+    assert np.isclose(result['EE_Y'], 0.0)

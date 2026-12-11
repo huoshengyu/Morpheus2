@@ -105,6 +105,9 @@ class TeleopTwist(TeleopBase):
         self.gripper_command.position = [0.0]  # 1 = closed, 0 = open
         self.gripper_command.velocity = [0.0]  # m/s
         self.gripper_command.effort = [0.0]  # N
+        self.gripper_step = float(self.declare_parameter('gripper_step', 0.05).value)
+        self._last_gripper_pub_time = self.get_clock().now()
+        self._last_gripper_pub_pos = None
 
         # Get topics
         self.joy_topic = self.declare_parameter('joy_topic', 'joy').value
@@ -281,14 +284,14 @@ class TeleopTwist(TeleopBase):
         return self.pose_stamped
 
     def update_gripper(self) -> None:
-        # Update gripper command based on button inputs
+        """Update incremental gripper command based on open/close button inputs."""
         gripper_command = JointState()
         gripper_command.name = ['gripper_joint']
         # 1 = closed, 0 = open
-        gripper_delta = self.input_dict['GRIPPER_CLOSE'] - self.input_dict['GRIPPER_OPEN']
-        gripper_command.position = [
-            np.clip(self.gripper_command.position[0] + gripper_delta, 0.0, 1.0)
-        ]
+        raw_delta = self.input_dict['GRIPPER_CLOSE'] - self.input_dict['GRIPPER_OPEN']
+        gripper_delta = raw_delta * self.gripper_step
+        new_pos = float(np.clip(self.gripper_command.position[0] + gripper_delta, 0.0, 1.0))
+        gripper_command.position = [new_pos]
         gripper_command.velocity = [0.05]  # m/s
         gripper_command.effort = [5]  # N
         self.gripper_command = gripper_command
@@ -309,10 +312,19 @@ class TeleopTwist(TeleopBase):
         self.twist_pub.publish(self.twist_stamped)
         self.wrench_pub.publish(self.wrench_stamped)
         self.pose_pub.publish(self.pose_stamped)
-        self.gripper_pub.publish(self.gripper_command)
+
+        now = self.get_clock().now()
+        curr_pos = self.gripper_command.position[0]
+        pos_changed = (
+            self._last_gripper_pub_pos is None or abs(curr_pos - self._last_gripper_pub_pos) > 1e-4
+        )
+        if pos_changed and (now - self._last_gripper_pub_time).nanoseconds >= 50_000_000:
+            self.gripper_pub.publish(self.gripper_command)
+            self._last_gripper_pub_pos = curr_pos
+            self._last_gripper_pub_time = now
 
     def get_transform(
-        self, target_frame=None, source_frame=None, time=Time(), timeout=Duration(seconds=1)
+        self, target_frame=None, source_frame=None, time=Time(), timeout=Duration(seconds=0)
     ) -> tf2_ros.TransformStamped:
         """Look up a transform from the tf_buffer with error handling."""
         target_frame = target_frame if target_frame is not None else self.frame_id
@@ -411,15 +423,21 @@ class TeleopTwist(TeleopBase):
 
 
 def main(args=None):
+    teleop_twist = None
     try:
         rclpy.init(args=args)
 
         teleop_twist = TeleopTwist()
         # Ensure tf_buffer.lookup_transform() works before control loop begins
-        rclpy.spin_once(teleop_twist)
+        rclpy.spin_once(teleop_twist, timeout_sec=0.1)
         rclpy.spin(teleop_twist)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    finally:
+        if teleop_twist is not None:
+            teleop_twist.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':
