@@ -36,6 +36,9 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
+find_package(tf2_eigen REQUIRED)
 find_package(moveit_core REQUIRED)
 find_package(moveit_ros_planning REQUIRED)
 find_package(moveit_ros_planning_interface REQUIRED)
@@ -49,6 +52,9 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
   rclcpp
   std_msgs
   geometry_msgs
+  sensor_msgs
+  visualization_msgs
+  tf2_eigen
   moveit_core
   moveit_ros_planning
   moveit_ros_planning_interface
@@ -73,6 +79,9 @@ ament_target_dependencies(${PROJECT_NAME} INTERFACE
   rclcpp
   std_msgs
   geometry_msgs
+  sensor_msgs
+  visualization_msgs
+  tf2_eigen
   moveit_core
   moveit_ros_planning
   moveit_ros_planning_interface
@@ -101,6 +110,9 @@ ament_target_dependencies(collision
   rclcpp
   std_msgs
   geometry_msgs
+  sensor_msgs
+  visualization_msgs
+  tf2_eigen
   moveit_core
   moveit_ros_planning
   moveit_ros_planning_interface

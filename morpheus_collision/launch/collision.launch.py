@@ -42,7 +42,7 @@ def launch_setup(context):
         {'planning_scene_service': LaunchConfiguration('planning_scene_service').perform(context)},
         {'attached_collision_object_topic': LaunchConfiguration('attached_collision_object_topic').perform(context)},
         {'collision_object_topic': LaunchConfiguration('collision_object_topic').perform(context)},
-        {'octomap_resolution': 0.1},
+        {'planning_frame': LaunchConfiguration('planning_frame').perform(context)},
         {'use_sim_time': use_sim_time},
     ]
 
@@ -138,6 +138,11 @@ def generate_launch_description():
             name='use_sim_time',
             default_value='false',
             description='Use simulation clock if true',
+        ),
+        DeclareLaunchArgument(
+            name='planning_frame',
+            default_value='world',
+            description='Reference planning frame for collision visualization',
         ),
     ]
 

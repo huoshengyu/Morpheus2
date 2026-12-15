@@ -142,8 +142,8 @@ class GoalHaptics(Node):
 
     def loop_once(self):
         with self.joy_msg_mutex:
-            if self.joy_msg and len(self.joy_msg.buttons) > 6:
-                share_pressed = (self.joy_msg.buttons[6] == 1)
+            if self.joy_msg and len(self.joy_msg.buttons) > 4:
+                share_pressed = (self.joy_msg.buttons[4] == 1)
                 if share_pressed and not self.already_toggled:
                     self.already_toggled = True
                     self.on = not self.on
@@ -160,7 +160,7 @@ def main(args=None):
     node = GoalHaptics()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:
         node.destroy_node()

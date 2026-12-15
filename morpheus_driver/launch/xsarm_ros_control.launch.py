@@ -19,14 +19,23 @@
 # Compatibility wrapper redirecting to xsarm_control.launch.py
 
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import PathJoinSubstitution
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
-    return LaunchDescription([
+    declared_arguments = [
+        DeclareLaunchArgument('robot_model', default_value='vx300s'),
+        DeclareLaunchArgument('robot_name', default_value=LaunchConfiguration('robot_model')),
+        DeclareLaunchArgument('hardware_type', default_value='actual'),
+        DeclareLaunchArgument('use_mock_hardware', default_value='false'),
+        DeclareLaunchArgument('use_sim', default_value='false'),
+        DeclareLaunchArgument('use_rviz', default_value='true'),
+        DeclareLaunchArgument('initial_arm_controller', default_value='cartesian_motion_controller'),
+    ]
+    return LaunchDescription(declared_arguments + [
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 PathJoinSubstitution([
@@ -34,6 +43,15 @@ def generate_launch_description():
                     'launch',
                     'xsarm_control.launch.py',
                 ])
-            )
+            ),
+            launch_arguments={
+                'robot_model': LaunchConfiguration('robot_model'),
+                'robot_name': LaunchConfiguration('robot_name'),
+                'hardware_type': LaunchConfiguration('hardware_type'),
+                'use_mock_hardware': LaunchConfiguration('use_mock_hardware'),
+                'use_sim': LaunchConfiguration('use_sim'),
+                'use_rviz': LaunchConfiguration('use_rviz'),
+                'initial_arm_controller': LaunchConfiguration('initial_arm_controller'),
+            }.items(),
         )
     ])

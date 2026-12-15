@@ -29,12 +29,15 @@
 #
 # Author: Felix Exner
 
+import os
+
+from ament_index_python.packages import get_package_share_directory
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 from launch_ros.parameter_descriptions import ParameterValue
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import (
     Command,
     FindExecutable,
@@ -43,7 +46,7 @@ from launch.substitutions import (
 )
 
 
-def generate_launch_description():
+def launch_setup(context):
     ur_type = LaunchConfiguration("ur_type")
     robot_ip = LaunchConfiguration("robot_ip")
     # End effector arguments
@@ -52,7 +55,28 @@ def generate_launch_description():
     safety_limits = LaunchConfiguration("safety_limits")
     safety_pos_margin = LaunchConfiguration("safety_pos_margin")
     safety_k_position = LaunchConfiguration("safety_k_position")
-    kinematics_params_file = LaunchConfiguration("kinematics_params_file")
+    kinematics_params_file_str = LaunchConfiguration("kinematics_params_file").perform(context).strip()
+    if kinematics_params_file_str:
+        kinematics_params_file = LaunchConfiguration("kinematics_params_file")
+    else:
+        ur_type_str = ur_type.perform(context)
+        ee_str = ee_type.perform(context)
+        calib_name = "ur_onrobot_calibration.yaml" if ee_str == "onrobot" else "ur_robotiq_calibration.yaml"
+        morpheus_calib = os.path.join(
+            get_package_share_directory("morpheus_description"),
+            "config",
+            ur_type_str,
+            calib_name,
+        )
+        if os.path.isfile(morpheus_calib):
+            kinematics_params_file = morpheus_calib
+        else:
+            kinematics_params_file = os.path.join(
+                get_package_share_directory("ur_description"),
+                "config",
+                ur_type_str,
+                "default_kinematics.yaml",
+            )
     physical_params_file = LaunchConfiguration("physical_params_file")
     visual_params_file = LaunchConfiguration("visual_params_file")
     joint_limit_params_file = LaunchConfiguration("joint_limit_params_file")
@@ -208,6 +232,20 @@ def generate_launch_description():
         "robot_description": ParameterValue(robot_description_content, value_type=str)
     }
 
+    return [
+        Node(
+            package="robot_state_publisher",
+            executable="robot_state_publisher",
+            output="both",
+            parameters=[
+                robot_description,
+                {"use_sim_time": ParameterValue(use_sim_time, value_type=bool)},
+            ],
+        ),
+    ]
+
+
+def generate_launch_description():
     declared_arguments = []
     # UR specific arguments
     declared_arguments.append(
@@ -290,15 +328,8 @@ def generate_launch_description():
     declared_arguments.append(
         DeclareLaunchArgument(
             "kinematics_params_file",
-            default_value=PathJoinSubstitution(
-                [
-                    FindPackageShare("morpheus_description"),
-                    "config",
-                    ur_type,
-                    "ur_robotiq_calibration.yaml",
-                ]
-            ),
-            description="The calibration configuration of the actual robot used.",
+            default_value="",
+            description="The calibration configuration of the actual robot used (empty auto-selects by ur_type/ee_type).",
         )
     )
     declared_arguments.append(
@@ -505,16 +536,5 @@ def generate_launch_description():
     )
 
     return LaunchDescription(
-        declared_arguments
-        + [
-            Node(
-                package="robot_state_publisher",
-                executable="robot_state_publisher",
-                output="both",
-                parameters=[
-                    robot_description,
-                    {"use_sim_time": ParameterValue(use_sim_time, value_type=bool)},
-                ],
-            ),
-        ]
+        declared_arguments + [OpaqueFunction(function=launch_setup)]
     )

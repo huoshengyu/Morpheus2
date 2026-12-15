@@ -21,6 +21,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
   <!-- robot name parameter -->
   <xacro:arg name="name" default="ur"/>
+  <xacro:arg name="prefix" default=""/>
 
   <xacro:include filename="$(find ur_moveit_config)/srdf/ur_macro.srdf.xacro"/>
 

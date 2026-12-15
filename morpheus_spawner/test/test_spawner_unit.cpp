@@ -66,6 +66,8 @@ TEST_F(SpawnerUnitTest, LoadsValidDescriptionMeshAndRejectsMissingMesh)
     Eigen::Vector3d::Zero(),
     Eigen::Quaterniond::Identity());
   EXPECT_FALSE(obj.meshes.empty());
+  ASSERT_EQ(obj.mesh_poses.size(), obj.meshes.size());
+  EXPECT_DOUBLE_EQ(obj.mesh_poses[0].orientation.w, 1.0);
 
   auto missing_obj = node->create(
     "file:///nonexistent_mesh_path.obj",

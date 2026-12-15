@@ -22,7 +22,10 @@
 from threading import Lock
 
 # Keyboard Input Imports
-from pynput import keyboard
+try:
+    from pynput import keyboard
+except Exception:
+    keyboard = None
 # ROS Imports
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -90,13 +93,20 @@ class KeyToJoy(Node):
         self.joy.axes = list(self._default_axes)
         self.joy.buttons = list(self._default_buttons)
         self._joy_lock = Lock()
+        self._exit_requested = False
 
         # Create keyboard listener object
-        self.listener = keyboard.Listener(
-            on_press=self.on_press,
-            on_release=self.on_release
-        )
-        self.listener.start()
+        if keyboard is not None:
+            self.listener = keyboard.Listener(
+                on_press=self.on_press,
+                on_release=self.on_release
+            )
+            self.listener.start()
+        else:
+            self.listener = None
+            self.get_logger().warn(
+                'pynput keyboard listener unavailable (no display / dependency).'
+            )
 
         # Create timer to publish at a fixed rate
         timer_rate = 125  # Xbox and PS4 controller polling rate is 125 Hz
@@ -113,10 +123,10 @@ class KeyToJoy(Node):
                     self.joy.buttons[self.keybinds[k][1]] = int(self.keybinds[k][2])
                 elif self.keybinds[k][0] == 1:
                     self.joy.axes[self.keybinds[k][1]] = float(self.keybinds[k][2])
-        elif isinstance(key, keyboard.Key) and key == keyboard.Key.esc:  # If key==esc, exit
-            self.listener.stop()
-            if rclpy.ok():
-                rclpy.shutdown()
+        elif keyboard is not None and isinstance(key, keyboard.Key) and key == keyboard.Key.esc:
+            self._exit_requested = True
+            if self.listener is not None:
+                self.listener.stop()
 
     def on_release(self, key):
         # If key in binds, reset to default value (only takes one key at a time)
@@ -133,9 +143,13 @@ class KeyToJoy(Node):
 
     def publish(self):
         with self._joy_lock:
+            self.joy.header.stamp = self.get_clock().now().to_msg()
             self.joy_pub.publish(self.joy)
 
     def timer_callback(self):
+        if self._exit_requested:
+            self.timer.cancel()
+            raise SystemExit(0)
         self.publish()
 
 

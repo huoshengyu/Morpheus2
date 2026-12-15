@@ -45,15 +45,20 @@ class OnRobotGripperController(GripperActionController):
         self.declare_parameter('max_effort', 40.0)              # N, [0.0, 40.0]
         
         # Parameters for gripper control
+        self.declare_parameter('action_name', self.action_name)
         self.declare_parameter('gripper_command_topic', 'gripper_command')
         self.declare_parameter('joint_state_topic', 'joint_states')
         self.declare_parameter('gripper_joint', 'gripper_joint')
     
     def _wait_for_action_server(self):
-        """Wait for the action server to be available."""
+        """Wait briefly for the action server to be available at startup."""
         self.get_logger().info(f'Waiting for action server: {self.action_name}')
-        self._action_client.wait_for_server()
-        self.get_logger().info('OnRobot gripper action server is ready!')
+        if self._action_client.wait_for_server(timeout_sec=5.0):
+            self.get_logger().info('OnRobot gripper action server is ready!')
+        else:
+            self.get_logger().warn(
+                f'Action server {self.action_name} not yet ready after 5.0s; will wait on demand.'
+            )
 
 
 def main(args=None):

@@ -139,7 +139,7 @@ def launch_setup(context):
                 ),
                 launch_arguments={
                     'namespace': robot_name,
-                    'controller_type': 'gamepad',
+                    'controller_type': 'ps4' if controller == 'ps4' else 'gamepad',
                     'frame_id': frame_id,
                     'arm_group': 'interbotix_arm',
                     'end_effector': end_effector,
@@ -161,7 +161,7 @@ def launch_setup(context):
             output='screen',
             parameters=[
                 {'use_mock_hardware': mock_leader},
-                {'config_file': 'vx300s.yaml'},
+                {'config_file': LaunchConfiguration('factr_config')},
                 {'use_sim_time': use_sim_time.perform(context).lower() == 'true'},
             ],
         )
@@ -352,6 +352,11 @@ def generate_launch_description():
             default_value='',
             choices=['', 'true', 'false'],
             description="Use mock hardware for the FACTR leader arm ('true', 'false', or '' to match use_mock_hardware)",
+        ),
+        DeclareLaunchArgument(
+            'factr_config',
+            default_value='vx300s.yaml',
+            description='FACTR YAML configuration file under factr_teleop/configs',
         ),
         DeclareLaunchArgument(
             'sim_leader_gui',

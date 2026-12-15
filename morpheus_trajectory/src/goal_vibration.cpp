@@ -53,7 +53,7 @@ public:
 
     if (!mock_mode_)
     {
-      serial_fd_ = open(port_name_.c_str(), O_RDWR | O_NOCTTY | O_SYNC);
+      serial_fd_ = open(port_name_.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
       if (serial_fd_ < 0)
       {
         RCLCPP_WARN(this->get_logger(), "Failed to open serial port %s: %s. Running in MOCK mode.",
@@ -63,7 +63,6 @@ public:
       else
       {
         configurePort();
-        std::this_thread::sleep_for(2s);  // Wait for Arduino reset
         RCLCPP_INFO(this->get_logger(), "Serial port %s opened at 115200 baud", port_name_.c_str());
       }
     }
@@ -176,9 +175,12 @@ private:
     return oss.str();
   }
 
+  bool has_direction_{false};
+
   void directionCallback(const geometry_msgs::msg::Vector3::SharedPtr msg)
   {
     latest_direction_ = *msg;
+    has_direction_ = true;
   }
 
   void distanceCallback(const std_msgs::msg::Float64::SharedPtr msg)
@@ -192,7 +194,7 @@ private:
       prev_active_ = active;
     }
 
-    if (active)
+    if (active && has_direction_)
     {
       if ((this->now() - last_send_time_) >= send_interval_)
       {

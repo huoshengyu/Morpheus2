@@ -78,6 +78,14 @@ def launch_setup(context):
             "tool_device_name": tool_device_name,
             "tool_tcp_port": tool_tcp_port,
             "tool_voltage": tool_voltage,
+            "use_mock_hardware": LaunchConfiguration("use_mock_hardware"),
+            "connection_type": LaunchConfiguration("connection_type"),
+            "gripper_ip": LaunchConfiguration("gripper_ip"),
+            "gripper_port": LaunchConfiguration("gripper_port"),
+            "robot_name": LaunchConfiguration("robot_name"),
+            "tf_prefix": LaunchConfiguration("tf_prefix"),
+            "launch_rviz": LaunchConfiguration("launch_rviz"),
+            "use_sim_time": LaunchConfiguration("use_sim_time"),
         }.items(),
     )
 
@@ -192,7 +200,7 @@ def generate_launch_description():
     declared_arguments.append(
         DeclareLaunchArgument(
             "tool_tcp_port",
-            default_value="63352",
+            default_value="54321",
             description="Remote port that will be used for bridging the tool's serial device. "
             "Only effective, if use_tool_communication is set to True.",
         )
@@ -200,8 +208,16 @@ def generate_launch_description():
     declared_arguments.append(
         DeclareLaunchArgument(
             "tool_voltage",
-            default_value="24",  # 24 is the operating voltage for the Robotiq 2F-85 gripper
+            default_value="0",
             description="Tool voltage that will be setup.",
         )
     )
+    declared_arguments.append(DeclareLaunchArgument("use_mock_hardware", default_value="false"))
+    declared_arguments.append(DeclareLaunchArgument("connection_type", default_value="tcp"))
+    declared_arguments.append(DeclareLaunchArgument("gripper_ip", default_value=""))
+    declared_arguments.append(DeclareLaunchArgument("gripper_port", default_value=""))
+    declared_arguments.append(DeclareLaunchArgument("robot_name", default_value=LaunchConfiguration("ur_type")))
+    declared_arguments.append(DeclareLaunchArgument("tf_prefix", default_value=""))
+    declared_arguments.append(DeclareLaunchArgument("launch_rviz", default_value="true"))
+    declared_arguments.append(DeclareLaunchArgument("use_sim_time", default_value="false"))
     return LaunchDescription(declared_arguments + [OpaqueFunction(function=launch_setup)])

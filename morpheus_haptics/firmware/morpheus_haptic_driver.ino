@@ -39,11 +39,20 @@ char lastMode = '0';  // '0' means no mode active yet
 char activeAxis = 'N';
 float lastZFeedbackX = 0.0f;
 
-unsigned long activationTimesZ[8] = {0};
-bool deactivatedZ[8] = {true, true, true, true, true, true, true, true};
+unsigned long activationTimesZ[2][8] = {{0}};
+bool deactivatedZ[2][8] = {
+  {true, true, true, true, true, true, true, true},
+  {true, true, true, true, true, true, true, true}
+};
+bool muxXReady = false;
+bool muxZReady = false;
 unsigned long channelInterval = 30;
 unsigned long channelDuration = 100;
 uint8_t muxAddress = MUX_X;
+
+int muxIndexForAddr(uint8_t addr) {
+  return (addr == MUX_X) ? 0 : 1;
+}
 
 const unsigned long TIMEOUT_MS = 300;
 unsigned long lastCommandMs = 0;
@@ -80,17 +89,21 @@ void setup() {
 
   Wire.begin();
 
-  if (!muxX.begin(MUX_X)) {
+  muxXReady = muxX.begin(MUX_X);
+  if (!muxXReady) {
     Serial.println("Failed to init MUX_X (0x70)");
-    while (1);
+  } else {
+    for (int i = 0; i < 8; i++) {
+      setupMotor(i, MUX_X);
+    }
   }
-  if (!muxZ.begin(MUX_Z)) {
+  muxZReady = muxZ.begin(MUX_Z);
+  if (!muxZReady) {
     Serial.println("Failed to init MUX_Z (0x71)");
-    while (1);
-  }  
-  for (int i = 0; i < 8; i++) {
-    setupMotor(i, MUX_X);
-    setupMotor(i, MUX_Z);
+  } else {
+    for (int i = 0; i < 8; i++) {
+      setupMotor(i, MUX_Z);
+    }
   }
   stopAllMotors();  // Clean initial shutdown
 }
@@ -124,29 +137,38 @@ void disableotherchannel(uint8_t muxAddress) {
 }
 
 void deactivateOtherMotors(uint8_t activeCh, uint8_t muxAddr) {
+  const int mIdx = muxIndexForAddr(muxAddr);
   for (int i = 0; i < 8; i++) {
     if (i == activeCh) continue;
     singleActuator(i, muxAddr);
     HMD[i].RTP(0);
     HMD[i].stop();
     HMD[i].Mode(0x00);
-    deactivatedZ[i] = true;
+    deactivatedZ[mIdx][i] = true;
   }
 }
 
 void stopAllMotors() {
-  for (int i = 0; i < 8; i++) {
-    singleActuator(i, MUX_X);
-    HMD[i].stop();
-    HMD[i].Mode(0x00);  // Standby mode
-    deactivatedZ[i] = true;
-    singleActuator(i, MUX_Z);
-    HMD[i].stop();
-    HMD[i].Mode(0x00);
-    deactivatedZ[i] = true;
+  if (muxXReady) {
+    for (int i = 0; i < 8; i++) {
+      singleActuator(i, MUX_X);
+      HMD[i].RTP(0);
+      HMD[i].stop();
+      HMD[i].Mode(0x00);  // Standby mode
+      deactivatedZ[0][i] = true;
+    }
+    disableotherchannel(MUX_X);
   }
-  disableotherchannel(MUX_X);
-  disableotherchannel(MUX_Z);
+  if (muxZReady) {
+    for (int i = 0; i < 8; i++) {
+      singleActuator(i, MUX_Z);
+      HMD[i].RTP(0);
+      HMD[i].stop();
+      HMD[i].Mode(0x00);
+      deactivatedZ[1][i] = true;
+    }
+    disableotherchannel(MUX_Z);
+  }
 }
 
 void processSerialLine(const char* line) {
@@ -220,12 +242,17 @@ void handleFeedback(char mode, float x, float y, float z) {
     muxAddress = MUX_Z;
   }
 
-  float absX = abs(x), absY = abs(y), absZ = abs(z);
-  bool x_in_range = (absX < 0.07 && absX >= 0.005);
-  bool y_in_range = (absY < 0.07 && absY >= 0.005);
-  bool z_in_range = (absZ < 0.07 && absZ >= 0.005);
+  float absX = fabs(x), absY = fabs(y), absZ = fabs(z);
+  bool x_in_range = (absX <= 0.07f && absX >= 0.005f);
+  bool y_in_range = (absY <= 0.07f && absY >= 0.005f);
+  bool z_in_range = (absZ <= 0.07f && absZ >= 0.005f);
 
   if (x_in_range || y_in_range || z_in_range) {
+    if ((muxAddress == MUX_X && !muxXReady) || (muxAddress == MUX_Z && !muxZReady)) {
+      motorsActive = false;
+      activeAxis = 'N';
+      return;
+    }
     float maxDist = -1.0;
     char axis = 'N';
     if (x_in_range && absX > maxDist) { maxDist = absX; axis = 'Z'; }
@@ -252,6 +279,7 @@ void handleFeedback(char mode, float x, float y, float z) {
     }
   } else {
     activeAxis = 'N';
+    motorsActive = false;
     stopAllMotors();
   }
 }
@@ -265,6 +293,10 @@ void handleZfeedback(char mode, float x) {
     disableotherchannel(MUX_X);
     muxAddress = MUX_Z;
   }
+  if ((muxAddress == MUX_X && !muxXReady) || (muxAddress == MUX_Z && !muxZReady)) {
+    return;
+  }
+  const int mIdx = muxIndexForAddr(muxAddress);
 
   int* seqZ; 
   if (mode == '1') seqZ = wristZ;
@@ -279,8 +311,8 @@ void handleZfeedback(char mode, float x) {
       singleActuator(ch, muxAddress);
       HMD[ch].Mode(0x05);
       HMD[ch].RTP(127);
-      activationTimesZ[ch] = millis();
-      deactivatedZ[ch] = false;
+      activationTimesZ[mIdx][ch] = millis();
+      deactivatedZ[mIdx][ch] = false;
       stepIndexZ++;
       if (stepIndexZ >= 4) stepIndexZ = 0;
       lastActivationTime = millis();
@@ -288,12 +320,12 @@ void handleZfeedback(char mode, float x) {
 
     for (int i = 0; i < 4; i++) {
       int ch = seqZ[i];
-      if (!deactivatedZ[ch] && millis() - activationTimesZ[ch] >= channelDuration) {
+      if (!deactivatedZ[mIdx][ch] && millis() - activationTimesZ[mIdx][ch] >= channelDuration) {
         singleActuator(ch, muxAddress);
         HMD[ch].RTP(0);
         HMD[ch].stop();
         HMD[ch].Mode(0x00);
-        deactivatedZ[ch] = true;
+        deactivatedZ[mIdx][ch] = true;
       }
     }
   } else {
@@ -302,8 +334,8 @@ void handleZfeedback(char mode, float x) {
       singleActuator(ch, muxAddress);
       HMD[ch].Mode(0x05);
       HMD[ch].RTP(127);
-      activationTimesZ[ch] = millis();
-      deactivatedZ[ch] = false;
+      activationTimesZ[mIdx][ch] = millis();
+      deactivatedZ[mIdx][ch] = false;
       revstepIndexZ--;
       if (revstepIndexZ < 0) revstepIndexZ = 3;
       lastActivationTime = millis();
@@ -311,12 +343,12 @@ void handleZfeedback(char mode, float x) {
 
     for (int i = 3; i >= 0; i--) {
       int ch = seqZ[i];
-      if (!deactivatedZ[ch] && millis() - activationTimesZ[ch] >= channelDuration) {
+      if (!deactivatedZ[mIdx][ch] && millis() - activationTimesZ[mIdx][ch] >= channelDuration) {
         singleActuator(ch, muxAddress);
         HMD[ch].RTP(0);
         HMD[ch].stop();
         HMD[ch].Mode(0x00);
-        deactivatedZ[ch] = true;
+        deactivatedZ[mIdx][ch] = true;
       }
     }
   }

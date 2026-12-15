@@ -20,10 +20,16 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument(
+            name='namespace',
+            default_value='',
+            description='ROS namespace for goal_haptics node'
+        ),
         DeclareLaunchArgument(
             name='world_frame',
             default_value='base_link',
@@ -38,10 +44,11 @@ def generate_launch_description():
             package='morpheus_trajectory',
             executable='goal_haptics.py',
             name='goal_haptics',
+            namespace=LaunchConfiguration('namespace'),
             output='screen',
             parameters=[
-                {'world_frame': LaunchConfiguration('world_frame')},
-                {'ee_frame': LaunchConfiguration('ee_frame')},
+                {'world_frame': ParameterValue(LaunchConfiguration('world_frame'), value_type=str)},
+                {'ee_frame': ParameterValue(LaunchConfiguration('ee_frame'), value_type=str)},
             ]
         ),
     ])

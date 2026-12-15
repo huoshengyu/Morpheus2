@@ -24,7 +24,6 @@ from launch.substitutions import (
     IfElseSubstitution,
     LaunchConfiguration,
     PathJoinSubstitution,
-    TextSubstitution,
 )
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -269,6 +268,23 @@ def launch_setup(context):
         joint_state_broadcaster_spawner,
         arm_controller_spawner,
     ]
+    ee_type_str = ee_type.perform(context)
+    if ee_type_str == 'robotiq':
+        nodes_to_start.append(
+            Node(
+                package='controller_manager',
+                executable='spawner',
+                arguments=['robotiq_gripper_controller', '-c', cm_name],
+            )
+        )
+    elif ee_type_str == 'onrobot':
+        nodes_to_start.append(
+            Node(
+                package='controller_manager',
+                executable='spawner',
+                arguments=['onrobot_gripper_controller', '-c', cm_name],
+            )
+        )
 
     return nodes_to_start
 
@@ -564,111 +580,11 @@ def generate_launch_description():
         )
     )
 
-    declared_arguments.append(DeclareLaunchArgument(
-            'bridge_name',
-            default_value='ros_gz_bridge',
-            description='Name of the bridge',
-        )
-    )
-
-    declared_arguments.append(DeclareLaunchArgument(
-            'config_file',
-            default_value='',
-            description='YAML config file',
-        )
-    )
-
-    declared_arguments.append(DeclareLaunchArgument(
-            'container_name',
-            default_value='ros_gz_container',
-            description='Name of container that nodes will load in if use composition',
-        )
-    )
-
-    declared_arguments.append(DeclareLaunchArgument(
-            'create_own_container',
-            default_value='False',
-            description='Whether we should start a ROS container when using composition.',
-        )
-    )
-
-    declared_arguments.append(DeclareLaunchArgument(
+    declared_arguments.append(
+        DeclareLaunchArgument(
             'namespace',
             default_value='',
             description='Top-level namespace',
-        )
-    )
-
-    declared_arguments.append(DeclareLaunchArgument(
-            'use_composition',
-            default_value='False',
-            description='Use composed bringup if True',
-        )
-    )
-
-    declared_arguments.append(DeclareLaunchArgument(
-            'use_respawn',
-            default_value='False',
-            description=(
-                'Whether to respawn if a node crashes. Applied when composition is '
-                'disabled.'
-            ),
-        )
-    )
-
-    declared_arguments.append(DeclareLaunchArgument(
-            'log_level',
-            default_value='info',
-            description='log level',
-        )
-    )
-
-    declared_arguments.append(DeclareLaunchArgument(
-            'bridge_params',
-            default_value='',
-            description='Extra parameters to pass to the bridge.',
-        )
-    )
-
-    declared_arguments.append(DeclareLaunchArgument(
-            'world',
-            default_value=TextSubstitution(text=''),
-            description='World name',
-        )
-    )
-
-    declared_arguments.append(DeclareLaunchArgument(
-            'file',
-            default_value=TextSubstitution(text=''),
-            description='SDF filename',
-        )
-    )
-
-    declared_arguments.append(DeclareLaunchArgument(
-            'model_string',
-            default_value='',
-            description='XML(SDF) string',
-        )
-    )
-
-    declared_arguments.append(DeclareLaunchArgument(
-            'topic',
-            default_value=TextSubstitution(text='robot_description'),
-            description='Get XML from this topic',
-        )
-    )
-
-    declared_arguments.append(DeclareLaunchArgument(
-            'entity_name',
-            default_value=TextSubstitution(text=''),
-            description='Name of the entity',
-        )
-    )
-
-    declared_arguments.append(DeclareLaunchArgument(
-            'allow_renaming',
-            default_value='False',
-            description='Whether the entity allows renaming or not',
         )
     )
 

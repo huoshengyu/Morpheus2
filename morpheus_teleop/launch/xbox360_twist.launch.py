@@ -43,6 +43,9 @@ def launch_setup(context):
             'frame_id': frame_id,
             'arm_group': arm_group,
             'end_effector': end_effector,
+            'launch_joy_node': LaunchConfiguration('launch_joy_node'),
+            'device_id': LaunchConfiguration('device_id'),
+            'deadzone': LaunchConfiguration('deadzone'),
         }.items()
     )
 
@@ -55,6 +58,21 @@ def generate_launch_description():
             name='namespace',
             default_value='',
             description='Namespace for the node and topics',
+        ),
+        DeclareLaunchArgument(
+            name='launch_joy_node',
+            default_value='true',
+            description='Launch joy_node alongside teleop_twist',
+        ),
+        DeclareLaunchArgument(
+            name='device_id',
+            default_value='0',
+            description='Joystick device index',
+        ),
+        DeclareLaunchArgument(
+            name='deadzone',
+            default_value='0.05',
+            description='Joystick deadzone',
         ),
         DeclareLaunchArgument(
             name='use_sim_time',

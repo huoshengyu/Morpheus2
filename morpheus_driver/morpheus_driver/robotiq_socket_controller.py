@@ -62,17 +62,25 @@ class RobotiqSocketController(Node, RobotiqGripper):
         try:
             if len(msg.position) == 0:
                 return
-            pos = msg.position[0]
-            vel = msg.velocity[0] if len(msg.velocity) > 0 else self.get_parameter('max_velocity').value
-            eff = msg.effort[0] if len(msg.effort) > 0 else self.get_parameter('max_effort').value
+            max_vel = max(float(self.get_parameter('max_velocity').value), 1e-6)
+            max_eff = max(float(self.get_parameter('max_effort').value), 1e-6)
+
+            pos_norm = max(0.0, min(1.0, float(msg.position[0])))
+            vel = float(msg.velocity[0]) if len(msg.velocity) > 0 else max_vel
+            eff = float(msg.effort[0]) if len(msg.effort) > 0 else max_eff
+
+            pos_reg = int(round(pos_norm * 255.0))
+            vel_reg = int(round(max(0.0, min(1.0, vel / max_vel)) * 255.0))
+            eff_reg = int(round(max(0.0, min(1.0, eff / max_eff)) * 255.0))
+
             self.get_logger().debug(
-                f'Received gripper command: position={pos:.3f}m, '
-                f'velocity={vel:.3f}mm/s, effort={eff:.1f}N'
+                f'Received gripper command: pos={pos_norm:.3f} ({pos_reg}), '
+                f'vel={vel:.3f} ({vel_reg}), eff={eff:.1f} ({eff_reg})'
             )
             self.move(
-                position=pos,
-                speed=vel,
-                force=eff,
+                position=pos_reg,
+                speed=vel_reg,
+                force=eff_reg,
             )
         except Exception as e:
             self.get_logger().warn(f'Error processing gripper command: {e}')
@@ -93,6 +101,10 @@ def main(args=None):
         pass
     finally:
         if gripper is not None:
+            try:
+                gripper.disconnect()
+            except Exception:
+                pass
             gripper.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()

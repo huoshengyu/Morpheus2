@@ -84,6 +84,12 @@ int main(int argc, char ** argv)
       1));
   }
 
+  if (!spawner_node->move_group_interface_) {
+    RCLCPP_ERROR(spawner_node->get_logger(), "MoveGroupInterface is not initialized.");
+    rclcpp::shutdown();
+    return 1;
+  }
+
   moveit_msgs::msg::CollisionObject::SharedPtr sphere_object = std::make_shared<moveit_msgs::msg::CollisionObject>();
   sphere_object->header.frame_id = spawner_node->move_group_interface_->getPlanningFrame();
   sphere_object->id = "test_sphere";

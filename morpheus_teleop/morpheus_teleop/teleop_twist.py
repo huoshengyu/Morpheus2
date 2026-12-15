@@ -108,6 +108,7 @@ class TeleopTwist(TeleopBase):
         self.gripper_step = float(self.declare_parameter('gripper_step', 0.05).value)
         self._last_gripper_pub_time = self.get_clock().now()
         self._last_gripper_pub_pos = None
+        self._last_update_time = None
 
         # Get topics
         self.joy_topic = self.declare_parameter('joy_topic', 'joy').value
@@ -158,6 +159,12 @@ class TeleopTwist(TeleopBase):
             # If waiting on an action to complete, do nothing
             if self._waiting:
                 return
+            now = self.get_clock().now()
+            if self._last_update_time is not None:
+                elapsed = (now - self._last_update_time).nanoseconds / 1e9
+                if 0.002 <= elapsed <= 0.1:
+                    self.dt = elapsed
+            self._last_update_time = now
             # Get the latest transform from the end effector to the base frame
             tf = self.get_transform(
                 target_frame=self.frame_id,
@@ -191,7 +198,8 @@ class TeleopTwist(TeleopBase):
             input_min=self.input_min,
             input_max=self.input_max,
             output_max=self.output_max,
-            logger=self.get_logger())
+            logger=self.get_logger(),
+            controller_type=self.controller_type)
         rearranged = rearrange_command([
             input_dict['EE_X'],
             input_dict['EE_Y'],
@@ -305,9 +313,11 @@ class TeleopTwist(TeleopBase):
         home_target = 'Home' if self.arm_group == 'interbotix_arm' else 'home'
         sleep_target = 'Sleep' if self.arm_group == 'interbotix_arm' else 'up'
         if self.input_dict['HOME_POSE'] == 1:
-            self.move_to_named_target(home_target)
+            if self.move_to_named_target(home_target):
+                return
         elif self.input_dict['SLEEP_POSE'] == 1:
-            self.move_to_named_target(sleep_target)
+            if self.move_to_named_target(sleep_target):
+                return
 
         self.twist_pub.publish(self.twist_stamped)
         self.wrench_pub.publish(self.wrench_stamped)
@@ -368,7 +378,6 @@ class TeleopTwist(TeleopBase):
 
         # Send goal to action server and mark waiting immediately to prevent duplicates
         self._waiting = True
-        self._move_to_named_target_action_client.wait_for_server()
         self._move_to_named_target_response_future = (
             self._move_to_named_target_action_client.send_goal_async(goal_msg)
         )

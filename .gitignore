@@ -162,7 +162,7 @@ cython_debug/
 # temp files
 temp.urdf
 temp.srdf
-gello_software/arena.xml
+submodules/gello_software/arena.xml
 
 # vscode
 .vscode/

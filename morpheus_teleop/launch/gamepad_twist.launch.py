@@ -26,6 +26,7 @@ from launch.substitutions import (
     LaunchConfiguration,
 )
 from launch_ros.actions import Node, PushROSNamespace
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def launch_setup(context):
@@ -59,9 +60,9 @@ def launch_setup(context):
             output='screen',
             parameters=[
                 {'use_sim_time': use_sim_time.perform(context).lower() == 'true'},
-                {'device_id': device_id},
+                {'device_id': ParameterValue(device_id, value_type=int)},
                 {'device_name': device_name},
-                {'deadzone': deadzone},
+                {'deadzone': ParameterValue(deadzone, value_type=float)},
                 {'autorepeat_rate': 20.0},
                 {'sticky_buttons': False},
                 {'coalesce_interval_ms': 1},

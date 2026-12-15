@@ -19,17 +19,20 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="vx300s">
 
-    <xacro:include filename="$(find morpheus_description)/urdf/scenes/trossen_scene.xacro" />
+    <xacro:arg name="use_world_frame" default="true" />
+    <xacro:include filename="$(find interbotix_xsarm_descriptions)/urdf/vx300s.urdf.xacro" />
 
     <xacro:include filename="$(find morpheus_description)/urdf/macros/node2_table.xacro" />
     <xacro:node2_table
         prefix=""
         parent="world"
-        x="${0.0254 * (-48)}"
-        y="${0.0254 * 8.5}"
-        z="${0.0254 * 34.75}"
         scale="1"
-    />
+    >
+        <origin
+            xyz="${0.0254 * (-48)} ${0.0254 * 8.5} ${0.0254 * 34.75}"
+            rpy="0 0 0"
+        />
+    </xacro:node2_table>
     <!-- scale=0.0254 meters/inch -->
 
 </robot>

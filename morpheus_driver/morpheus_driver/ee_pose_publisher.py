@@ -80,8 +80,11 @@ class EEPosePublisher(Node):
             msg.pose.orientation.w = rot.w
 
             self.pose_pub.publish(msg)
-        except Exception:
-            pass
+        except Exception as exc:
+            self.get_logger().debug(
+                f"TF lookup {self.world_frame} -> {self.ee_frame} pending: {exc}",
+                throttle_duration_sec=5.0,
+            )
 
 
 def main(args=None):

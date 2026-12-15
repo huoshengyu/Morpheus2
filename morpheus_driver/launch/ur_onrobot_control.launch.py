@@ -60,6 +60,14 @@ def launch_setup(context):
             "ur_type": ur_type,
             "robot_ip": robot_ip,
             "ee_type": ee_type,
+            "use_mock_hardware": LaunchConfiguration("use_mock_hardware"),
+            "connection_type": LaunchConfiguration("connection_type"),
+            "gripper_ip": LaunchConfiguration("gripper_ip"),
+            "gripper_port": LaunchConfiguration("gripper_port"),
+            "robot_name": LaunchConfiguration("robot_name"),
+            "tf_prefix": LaunchConfiguration("tf_prefix"),
+            "launch_rviz": LaunchConfiguration("launch_rviz"),
+            "use_sim_time": LaunchConfiguration("use_sim_time"),
         }.items(),
     )
 
@@ -114,5 +122,29 @@ def generate_launch_description():
             ],
             default_value="onrobot",
         )
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument("use_mock_hardware", default_value="false")
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument("connection_type", default_value="tcp")
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument("gripper_ip", default_value="")
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument("gripper_port", default_value="")
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument("robot_name", default_value=LaunchConfiguration("ur_type"))
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument("tf_prefix", default_value="")
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument("launch_rviz", default_value="true")
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument("use_sim_time", default_value="false")
     )
     return LaunchDescription(declared_arguments + [OpaqueFunction(function=launch_setup)])

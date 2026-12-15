@@ -133,17 +133,20 @@ class Analysis:
             c for c in self.headers if c.endswith('joint_states') or c.endswith('torques')
         ]
         for col in joint_state_cols:
-            parsed = [self._parse_joint_state_cell(r.get(col, ''))[0] for r in self.rows]
+            is_torque = col.endswith('torques')
+            field_idx = 1 if is_torque else 0
+            parsed = [self._parse_joint_state_cell(r.get(col, ''))[field_idx] for r in self.rows]
             max_joints = max((len(p) for p in parsed), default=0)
             if max_joints > 0:
                 mat = np.full((len(parsed), max_joints), np.nan)
                 for idx, p in enumerate(parsed):
                     mat[idx, :len(p)] = p
-                plt.figure(f'Joint Positions ({col})')
+                fig_title = f'Collision Torques ({col})' if is_torque else f'Joint Positions ({col})'
+                plt.figure(fig_title)
                 for j in range(max_joints):
                     plt.plot(t[:len(mat)], mat[:, j], label=f'joint_{j}')
                 plt.xlabel('Time (s)')
-                plt.ylabel('Position / Torque')
+                plt.ylabel('Torque (Nm)' if is_torque else 'Position (rad)')
                 plt.legend(loc='best')
                 plt.tight_layout()
 

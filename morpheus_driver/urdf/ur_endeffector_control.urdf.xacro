@@ -39,13 +39,13 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     <xacro:arg name="script_filename" default="$(find ur_client_library)/resources/external_control.urscript"/>
     <xacro:arg name="output_recipe_filename" default="$(find ur_robot_driver)/resources/rtde_output_recipe.txt"/>
     <xacro:arg name="input_recipe_filename" default="$(find ur_robot_driver)/resources/rtde_input_recipe.txt"/>
-    <xacro:arg name="reverse_ip" default="192.168.1.2"/>
+    <xacro:arg name="reverse_ip" default="0.0.0.0"/>
     <xacro:arg name="script_command_port" default="50004"/>
     <xacro:arg name="reverse_port" default="50001"/>
     <xacro:arg name="script_sender_port" default="50002"/>
     <xacro:arg name="trajectory_port" default="50003"/>
     <!-- Tool Communication Parameters-->
-    <xacro:arg name="use_tool_communication" default="true" />
+    <xacro:arg name="use_tool_communication" default="false" />
     <xacro:arg name="tool_voltage" default="0" />
     <xacro:arg name="tool_parity" default="0" />
     <xacro:arg name="tool_baud_rate" default="115200" />
@@ -56,8 +56,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     <xacro:arg name="tool_tcp_port" default="54321" />
 
     <!-- Simulation Parameters -->
-    <xacro:arg name="use_mock_hardware" default="true" />
-    <xacro:arg name="mock_sensor_commands" default="true" />
+    <xacro:arg name="use_mock_hardware" default="false" />
+    <xacro:arg name="mock_sensor_commands" default="false" />
     <!-- Initial position for simulations (Mock Hardware, Gazebo, Ignition) -->
     <xacro:arg name="initial_positions_file" default="$(find ur_description)/config/initial_positions.yaml"/>
     <!-- Convert to property to use substitution in function -->

@@ -16,13 +16,85 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # ---------------------------------------------------------------------------
 
+import ast
 import os
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+
+
+def _parse_topics(raw_topics: str):
+    try:
+        parsed = ast.literal_eval(raw_topics)
+        if isinstance(parsed, (list, tuple)):
+            return [str(t).strip() for t in parsed if str(t).strip()]
+        if str(parsed).strip():
+            return [str(parsed).strip()]
+    except Exception:
+        pass
+    return [t.strip().strip("'\"") for t in raw_topics.strip('[]').split(',') if t.strip()]
+
+
+def _launch_setup(context):
+    use_sim_time_val = LaunchConfiguration('use_sim_time').perform(context).lower() == 'true'
+    topics_list = _parse_topics(LaunchConfiguration('recorded_topics').perform(context))
+
+    session_manager_node = Node(
+        package='morpheus_data',
+        executable='session_manager.py',
+        name='session_manager',
+        namespace=LaunchConfiguration('namespace'),
+        output='screen',
+        parameters=[
+            {
+                'subject_id': ParameterValue(LaunchConfiguration('subject_id'), value_type=str),
+                'task_name': ParameterValue(LaunchConfiguration('task_name'), value_type=str),
+                'trial': ParameterValue(LaunchConfiguration('trial'), value_type=int),
+                'auto_start': True,
+                'basename_topic': ParameterValue(
+                    LaunchConfiguration('basename_topic'), value_type=str
+                ),
+                'recording_topic': ParameterValue(
+                    LaunchConfiguration('recording_topic'), value_type=str
+                ),
+                'use_sim_time': use_sim_time_val,
+            }
+        ],
+    )
+
+    data_recorder_node = Node(
+        package='morpheus_data',
+        executable='data_recorder.py',
+        name='data_recorder',
+        namespace=LaunchConfiguration('namespace'),
+        output='screen',
+        parameters=[
+            {
+                'base_dir': ParameterValue(LaunchConfiguration('base_dir'), value_type=str),
+                'log_rate_hz': ParameterValue(
+                    LaunchConfiguration('log_rate_hz'), value_type=float
+                ),
+                'record_csv': ParameterValue(LaunchConfiguration('record_csv'), value_type=bool),
+                'record_bag': ParameterValue(LaunchConfiguration('record_bag'), value_type=bool),
+                'record_all_topics': ParameterValue(
+                    LaunchConfiguration('record_all_topics'), value_type=bool
+                ),
+                'recorded_topics': topics_list,
+                'basename_topic': ParameterValue(
+                    LaunchConfiguration('basename_topic'), value_type=str
+                ),
+                'recording_topic': ParameterValue(
+                    LaunchConfiguration('recording_topic'), value_type=str
+                ),
+                'use_sim_time': use_sim_time_val,
+            }
+        ],
+    )
+
+    return [session_manager_node, data_recorder_node]
 
 
 def generate_launch_description():
@@ -90,59 +162,14 @@ def generate_launch_description():
             default_value='1',
             description='Trial index number',
         ),
+        DeclareLaunchArgument(
+            'use_sim_time',
+            default_value='false',
+            description='Use simulation clock if true',
+        ),
     ]
 
-    session_manager_node = Node(
-        package='morpheus_data',
-        executable='session_manager.py',
-        name='session_manager',
-        namespace=LaunchConfiguration('namespace'),
-        output='screen',
-        parameters=[
-            {
-                'subject_id': ParameterValue(LaunchConfiguration('subject_id'), value_type=str),
-                'task_name': ParameterValue(LaunchConfiguration('task_name'), value_type=str),
-                'trial': ParameterValue(LaunchConfiguration('trial'), value_type=int),
-                'auto_start': True,
-                'basename_topic': ParameterValue(
-                    LaunchConfiguration('basename_topic'), value_type=str
-                ),
-                'recording_topic': ParameterValue(
-                    LaunchConfiguration('recording_topic'), value_type=str
-                ),
-            }
-        ],
-    )
-
-    data_recorder_node = Node(
-        package='morpheus_data',
-        executable='data_recorder.py',
-        name='data_recorder',
-        namespace=LaunchConfiguration('namespace'),
-        output='screen',
-        parameters=[
-            {
-                'base_dir': ParameterValue(LaunchConfiguration('base_dir'), value_type=str),
-                'log_rate_hz': ParameterValue(
-                    LaunchConfiguration('log_rate_hz'), value_type=float
-                ),
-                'record_csv': ParameterValue(LaunchConfiguration('record_csv'), value_type=bool),
-                'record_bag': ParameterValue(LaunchConfiguration('record_bag'), value_type=bool),
-                'record_all_topics': ParameterValue(
-                    LaunchConfiguration('record_all_topics'), value_type=bool
-                ),
-                'recorded_topics': LaunchConfiguration('recorded_topics'),
-                'basename_topic': ParameterValue(
-                    LaunchConfiguration('basename_topic'), value_type=str
-                ),
-                'recording_topic': ParameterValue(
-                    LaunchConfiguration('recording_topic'), value_type=str
-                ),
-            }
-        ],
-    )
-
-    return LaunchDescription(declared_arguments + [session_manager_node, data_recorder_node])
+    return LaunchDescription(declared_arguments + [OpaqueFunction(function=_launch_setup)])
 
 
 if __name__ == '__main__':

@@ -53,7 +53,9 @@ class TrossenJoy(Node):
         # Initialize Trossen robot with gripper
         if InterbotixManipulatorXS is not None:
             try:
-                self.robot = InterbotixManipulatorXS(robot_model, 'arm', 'gripper')
+                self.robot = InterbotixManipulatorXS(
+                    robot_model, 'interbotix_arm', 'interbotix_gripper'
+                )
             except Exception as e:
                 self.get_logger().warn(
                     f'Failed to initialize InterbotixManipulatorXS: {e}. Continuing in mock mode.'
@@ -114,8 +116,10 @@ class TrossenJoy(Node):
             self.get_logger().debug(f'Error commanding gripper: {e}')
 
     def loop_once(self):
-        self.command_pose(self.target_pose)
-        self.command_grip(self.target_grip)
+        pose = self.target_pose
+        grip = self.target_grip
+        self.command_pose(pose)
+        self.command_grip(grip)
 
     def pose_callback(self, msg):
         self.target_pose = msg
@@ -132,7 +136,7 @@ def main(args=None):
     node = TrossenJoy()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:
         node.destroy_node()

@@ -59,24 +59,24 @@ public:
     std::mutex joint_state_mutex_;
 
     rclcpp::TimerBase::SharedPtr watchdog_timer_;
-    rclcpp::Time last_contact_time_{0, 0, RCL_ROS_TIME};
+    std::chrono::steady_clock::time_point last_contact_steady_{std::chrono::steady_clock::now()};
     bool is_active_{false};
 
-    // Trossen VX300s sleep posture definition
+    // Trossen VX300s sleep posture definition (aligned with vx300s.srdf.xacro Sleep pose)
     const std::map<std::string, double> trossen_sleep_state_ = {
         {"elbow", 1.55}, {"forearm_roll", 0.0},
-        {"shoulder", -1.85}, {"waist", 0.0},
+        {"shoulder", -1.76}, {"waist", 0.0},
         {"wrist_angle", 0.8}, {"wrist_rotate", 0.0}
     };
 
-    // Universal Robots (UR5e) sleep / home postures
+    // Universal Robots (UR5e) sleep / home postures (aligned with SRDF home/up poses)
     const std::map<std::string, double> ur_sleep_state_ = {
-        {"elbow_joint", 0.0},
+        {"elbow_joint", 1.5707},
         {"shoulder_lift_joint", -1.5707},
         {"shoulder_pan_joint", 0.0},
-        {"wrist_1_joint", 0.0},
-        {"wrist_2_joint", 0.0},
-        {"wrist_3_joint", 0.0}
+        {"wrist_1_joint", -1.5707},
+        {"wrist_2_joint", -1.5707},
+        {"wrist_3_joint", 3.1415}
     };
 
     const std::map<std::string, double> ur_up_state_ = {
@@ -165,7 +165,12 @@ public:
 
     ~SerialCollisionSender() override
     {
-        sendStopCommand();
+        if (is_active_ && !mock_mode_ && serial_port_ >= 0)
+        {
+            const std::string stop_msg = isBandProtocol() ? "<M:0>\n" : "0\n";
+            writeSerialBytes(stop_msg);
+        }
+        is_active_ = false;
         if (serial_port_ >= 0)
         {
             close(serial_port_);
@@ -327,7 +332,8 @@ private:
 
     void watchdogCheck()
     {
-        if (is_active_ && (this->now() - last_contact_time_).seconds() > 0.15)
+        const auto elapsed = std::chrono::steady_clock::now() - last_contact_steady_;
+        if (is_active_ && elapsed > std::chrono::milliseconds(150))
         {
             sendStopCommand();
         }
@@ -335,30 +341,37 @@ private:
 
     char classifyLink(const std::string& link1, const std::string& link2)
     {
-        auto matches = [&](const std::string& pattern) {
-            return (link1.find(pattern) != std::string::npos || link2.find(pattern) != std::string::npos);
+        auto classify_single = [](const std::string& link, char& out) -> bool {
+            auto has = [&](const std::string& pattern) {
+                return link.find(pattern) != std::string::npos;
+            };
+            if (has("gripper") || has("tool0") || has("wrist_3") || has("ee_gripper") || has("finger"))
+            {
+                out = '1';
+                return true;
+            }
+            if (has("lower_forearm") || has("wrist_link") || has("wrist_1") || has("wrist_2") || has("forearm_roll"))
+            {
+                out = '2';
+                return true;
+            }
+            if (has("upper_forearm") || has("forearm") || has("upper_arm") || has("elbow"))
+            {
+                out = '3';
+                return true;
+            }
+            if (has("shoulder") || has("base") || has("waist"))
+            {
+                out = '4';
+                return true;
+            }
+            return false;
         };
 
-        // Link classification for feedback mapping across UR5e and Interbotix arms:
-        // '1' = End effector / wrist 3 / gripper
-        // '2' = Lower arm / forearm / wrist 1-2
-        // '3' = Upper forearm / elbow / upper arm
-        // '4' = Shoulder / base
-        if (matches("gripper") || matches("tool0") || matches("wrist_3") || matches("ee_gripper") || matches("finger"))
+        char out = '1';
+        if (classify_single(link1, out) || classify_single(link2, out))
         {
-            return '1';
-        }
-        else if (matches("lower_forearm") || matches("wrist_link") || matches("wrist_1") || matches("wrist_2") || matches("forearm_roll"))
-        {
-            return '2';
-        }
-        else if (matches("upper_forearm") || matches("forearm") || matches("upper_arm") || matches("elbow"))
-        {
-            return '3';
-        }
-        else if (matches("shoulder") || matches("base") || matches("waist"))
-        {
-            return '4';
+            return out;
         }
         return '1';
     }
@@ -386,14 +399,44 @@ private:
             return false;
         }
 
+        auto find_joint_value = [&](const std::string& joint_name, double& value) -> bool {
+            auto exact = current_joint_state_.find(joint_name);
+            if (exact != current_joint_state_.end())
+            {
+                value = exact->second;
+                return true;
+            }
+            const std::string suffix = "/" + joint_name;
+            for (const auto& entry : current_joint_state_)
+            {
+                if (entry.first.size() > joint_name.size())
+                {
+                    if (entry.first.size() >= suffix.size() &&
+                        entry.first.compare(entry.first.size() - suffix.size(), suffix.size(), suffix) == 0)
+                    {
+                        value = entry.second;
+                        return true;
+                    }
+                    // Also handle tf_prefix_<joint_name>
+                    if (entry.first.compare(entry.first.size() - joint_name.size(), joint_name.size(), joint_name) == 0 &&
+                        entry.first[entry.first.size() - joint_name.size() - 1] == '_')
+                    {
+                        value = entry.second;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+
         // Check Trossen sleep posture
         if (arm_type_.find("vx") != std::string::npos || arm_type_.find("wx") != std::string::npos || arm_type_.find("rx") != std::string::npos)
         {
             const double tol = 0.10;
             for (const auto& kv : trossen_sleep_state_)
             {
-                auto it = current_joint_state_.find(kv.first);
-                if (it == current_joint_state_.end() || std::fabs(it->second - kv.second) > tol)
+                double val = 0.0;
+                if (!find_joint_value(kv.first, val) || std::fabs(val - kv.second) > tol)
                 {
                     return false;
                 }
@@ -408,8 +451,8 @@ private:
             auto matches_pose = [&](const std::map<std::string, double>& pose) {
                 for (const auto& kv : pose)
                 {
-                    auto it = current_joint_state_.find(kv.first);
-                    if (it == current_joint_state_.end() || std::fabs(it->second - kv.second) > tol)
+                    double val = 0.0;
+                    if (!find_joint_value(kv.first, val) || std::fabs(val - kv.second) > tol)
                     {
                         return false;
                     }
@@ -464,7 +507,7 @@ private:
                 full_msg = makeSleeveSerialMessage(send_char, distancex, distancey, distancez);
             }
 
-            last_contact_time_ = this->now();
+            last_contact_steady_ = std::chrono::steady_clock::now();
             is_active_ = true;
 
             if (!mock_mode_ && serial_port_ >= 0)

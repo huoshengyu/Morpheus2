@@ -19,7 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 <robot name="large_tunnel" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <xacro:include filename="$(find morpheus_teleop)/urdf/macros/wall_4x12in.xacro" />
+  <xacro:include filename="$(find morpheus_description)/urdf/macros/wall_4x12in.xacro" />
 
   <xacro:macro name="large_tunnel"
     params="x:=0 y:=0 z:=0 R:=0 P:=0 Y:=0 scale:=0.0254 prefix parent">

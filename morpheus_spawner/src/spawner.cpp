@@ -127,7 +127,10 @@ std::shared_ptr<rclcpp::Node> SpawnerNode::initialize()
     ROBOT_DESCRIPTION);
 
   // Start the PlanningSceneMonitor
-  planning_scene_monitor_->startSceneMonitor("monitored_planning_scene"); // Get scene updates from topic
+  planning_scene_monitor_->startStateMonitor("joint_states", "attached_collision_object");
+  planning_scene_monitor_->startWorldGeometryMonitor(
+    "collision_object", "planning_scene_world", false);
+  planning_scene_monitor_->startSceneMonitor("monitored_planning_scene");
   planning_scene_monitor_->requestPlanningSceneState();
 
   // Get parameters from ros server, if possible
@@ -189,6 +192,10 @@ moveit_msgs::msg::CollisionObject SpawnerNode::create(
   delete mesh;
   shape_msgs::msg::Mesh mesh_msg = boost::get<shape_msgs::msg::Mesh>(shape_msg);
   collision_object.meshes.push_back(mesh_msg);
+
+  geometry_msgs::msg::Pose identity_mesh_pose;
+  identity_mesh_pose.orientation.w = 1.0;
+  collision_object.mesh_poses.push_back(identity_mesh_pose);
 
   collision_object.pose.position = tf2::toMsg(position);
   collision_object.pose.orientation = tf2::toMsg(quaternion);
@@ -275,7 +282,9 @@ void SpawnerNode::attach(
   // Initialize new message to avoid altering the original
   moveit_msgs::msg::AttachedCollisionObject attach_object(*attached_collision_object);
   attach_object.object.header.stamp = this->now();
-  attach_object.link_name = link_name;
+  const std::string resolved_link = (link_name == "tool0" &&
+    !attach_link_.empty()) ? attach_link_ : link_name;
+  attach_object.link_name = resolved_link;
   attach_object.object.operation = attached_collision_object->object.ADD;
 
   // Publish planning scene diff

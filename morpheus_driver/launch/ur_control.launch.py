@@ -75,7 +75,7 @@ def launch_setup(context):
     ur_type_str = ur_type.perform(context)
     ee_str = ee_type.perform(context)
     clean_robot_name = robot_name.perform(context).strip('/')
-    robot_namespace = PushRosNamespace(f"/{clean_robot_name}" if clean_robot_name else "")
+    robot_namespace = [PushRosNamespace(f"/{clean_robot_name}")] if clean_robot_name else []
 
     driver_share = get_package_share_directory("morpheus_driver")
     controllers_file_str = controllers_file.perform(context).strip()
@@ -129,9 +129,9 @@ def launch_setup(context):
             '-r',
             'cartesian_compliance_controller/target_wrench:=target_wrench',
             '-r',
-            'cartesian_force_controller/ft_sensor_wrench:=ft_sensor_wrench',
+            'cartesian_force_controller/ft_sensor_wrench:=ft_data',
             '-r',
-            'cartesian_compliance_controller/ft_sensor_wrench:=ft_sensor_wrench',   
+            'cartesian_compliance_controller/ft_sensor_wrench:=ft_data',
         ]
     )
 
@@ -230,6 +230,7 @@ def launch_setup(context):
 
     trajectory_until_node = Node(
         package="ur_robot_driver",
+        condition=UnlessCondition(use_mock_hardware),
         executable="trajectory_until_node",
         name="trajectory_until_node",
         output="screen",
@@ -288,7 +289,15 @@ def launch_setup(context):
         controllers_inactive.remove(initial_joint_controller.perform(context))
 
     if use_mock_hardware.perform(context) == "true":
-        controllers_active.remove("tcp_pose_broadcaster")
+        for hw_only_ctrl in (
+            "io_and_status_controller",
+            "speed_scaling_state_broadcaster",
+            "tcp_pose_broadcaster",
+            "ur_configuration_controller",
+            "friction_model_controller",
+        ):
+            if hw_only_ctrl in controllers_active:
+                controllers_active.remove(hw_only_ctrl)
     
     ee_nodes = []
     if ee_str == "robotiq":
@@ -385,6 +394,8 @@ def launch_setup(context):
         }.items(),
     )
 
+    ee_frame_str = f"{tf_prefix_str}gripper_tcp" if ee_str == "onrobot" else f"{tf_prefix_str}tool0"
+
     ee_pose_node = Node(
         package="morpheus_driver",
         executable="ee_pose_publisher.py",
@@ -393,7 +404,7 @@ def launch_setup(context):
         parameters=[
             {
                 "world_frame": f"{tf_prefix_str}base_link",
-                "ee_frame": f"{tf_prefix_str}tool0",
+                "ee_frame": ee_frame_str,
                 "publish_rate_hz": 50.0,
                 "pose_topic": "ee_pose",
                 "use_sim_time": use_sim_time_bool,
@@ -401,8 +412,7 @@ def launch_setup(context):
         ],
     )
 
-    nodes_to_start = [
-        robot_namespace,
+    nodes_to_start = robot_namespace + [
         control_node,
         dashboard_client_node,
         robot_state_helper_node,

@@ -6,14 +6,13 @@
 .vscode/
 **/.vscode/
 
-# Standalone UI prototype and project documentation
-Morpheus_UI_Prototype/
+# Documentation
 README.md
-README.pdf
 morpheus2_walkthrough.ipynb
 COPYING
 
-# Local Python environments, caches, and generated artifacts
+# Large simulation assets & local caches not needed for ROS workspace build
+submodules/gello_software/third_party/mujoco_menagerie/
 .venv/
 **/.venv/
 __pycache__/
@@ -30,10 +29,9 @@ log/
 *.egg-info/
 **/*.egg-info/
 
-# Local data captures and large media not required to build the ROS workspace
+# Local data captures not required to build the ROS workspace
 data/
 /data/
-*.bag
 *.csv
-*.mp4
-*.gif
+*.mcap
+*.db3

@@ -16,6 +16,8 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # ---------------------------------------------------------------------------
 
+from typing import List
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
@@ -130,6 +132,11 @@ def generate_launch_description():
             default_value='[0.0, 0.0, 0.0]',
             description='Per-group mounting angle offsets in degrees for calibration [g1, g2, g3]',
         ),
+        DeclareLaunchArgument(
+            'use_sim_time',
+            default_value='false',
+            description='Use simulation clock if true',
+        ),
     ]
 
     collision_serial_node = Node(
@@ -175,7 +182,12 @@ def generate_launch_description():
             'axial_fallback_duty_pct': ParameterValue(
                 LaunchConfiguration('axial_fallback_duty_pct'), value_type=int
             ),
-            'group_angle_offsets_deg': LaunchConfiguration('group_angle_offsets_deg'),
+            'group_angle_offsets_deg': ParameterValue(
+                LaunchConfiguration('group_angle_offsets_deg'), value_type=List[float]
+            ),
+            'use_sim_time': ParameterValue(
+                LaunchConfiguration('use_sim_time'), value_type=bool
+            ),
         }],
         output='screen',
     )

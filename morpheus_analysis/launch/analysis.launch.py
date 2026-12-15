@@ -16,6 +16,8 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # ---------------------------------------------------------------------------
 
+import os
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
@@ -23,10 +25,13 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
+    default_data_dir = (
+        '/root/ros2_ws/data' if os.path.isdir('/root/ros2_ws') else os.path.expanduser('~/morpheus_data')
+    )
     return LaunchDescription([
         DeclareLaunchArgument(
             'data_dir',
-            default_value='/root/ros2_ws/data',
+            default_value=default_data_dir,
             description='Directory containing recorded CSV trial files',
         ),
         DeclareLaunchArgument(

@@ -313,8 +313,13 @@ class DataRecorder(Node):
             except Exception:
                 try:
                     self.bag_process.terminate()
+                    self.bag_process.wait(timeout=2.0)
                 except Exception:
-                    pass
+                    try:
+                        self.bag_process.kill()
+                        self.bag_process.wait(timeout=1.0)
+                    except Exception:
+                        pass
             self.bag_process = None
 
     def _start_bag_recording(self):
@@ -380,6 +385,8 @@ class DataRecorder(Node):
 
     def recording_callback(self, msg: Bool):
         self.is_recording = msg.data
+        if not self.is_recording and self.bag_process is not None:
+            self._stop_bag_recording()
 
     def _format_msg_for_csv(self, msg) -> str:
         if msg is None:
@@ -459,6 +466,7 @@ class DataRecorder(Node):
 
     def destroy_node(self):
         with self.lock:
+            self.csv_writer = None
             if self.csv_file:
                 self.csv_file.close()
                 self.csv_file = None

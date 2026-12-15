@@ -69,11 +69,20 @@ def launch_setup(context):
     ee_str = ee_type.perform(context)
     arm_group = "arm" if ee_str else "ur_manipulator"
     gripper_group = "gripper"
+    robot_name = LaunchConfiguration("robot_name")
+    tf_prefix = LaunchConfiguration("tf_prefix")
     initial_joint_controller = (
         "forward_position_controller"
         if controller in ["leader_follower", "factr"]
         else "cartesian_motion_controller"
     )
+    traj_ctrl_default = (
+        "joint_trajectory_controller"
+        if use_mock_hardware.perform(context).lower() == "true"
+        else "scaled_joint_trajectory_controller"
+    )
+    traj_ctrl_arg = LaunchConfiguration("trajectory_controller").perform(context).strip()
+    traj_ctrl_name = traj_ctrl_arg if traj_ctrl_arg else traj_ctrl_default
 
     # 1. Driver & Hardware Control
     ur_control_node = IncludeLaunchDescription(
@@ -85,8 +94,11 @@ def launch_setup(context):
         launch_arguments={
             "ur_type": ur_type,
             "robot_ip": robot_ip,
+            "robot_name": robot_name,
+            "tf_prefix": tf_prefix,
             "ee_type": ee_type,
             "initial_joint_controller": initial_joint_controller,
+            "trajectory_controller": traj_ctrl_name,
             "use_mock_hardware": use_mock_hardware,
             "use_sim_time": use_sim_time,
             "launch_rviz": launch_rviz,
@@ -100,7 +112,7 @@ def launch_setup(context):
     control_nodes = []
 
     # 2. Teleoperation Controller
-    if controller in ["gamepad", "ps4"]:
+    if controller == "gamepad":
         control_nodes.append(
             IncludeLaunchDescription(
                 launch_description_source=PythonLaunchDescriptionSource(
@@ -116,7 +128,23 @@ def launch_setup(context):
                 }.items(),
             )
         )
-    elif controller == "xbox":
+    elif controller == "ps4":
+        control_nodes.append(
+            IncludeLaunchDescription(
+                launch_description_source=PythonLaunchDescriptionSource(
+                    PathJoinSubstitution(
+                        [FindPackageShare("morpheus_teleop"), "launch", "gamepad_twist.launch.py"]
+                    )
+                ),
+                launch_arguments={
+                    "controller_type": "ps4",
+                    "use_sim_time": use_sim_time,
+                    "arm_group": arm_group,
+                    "frame_id": frame_id,
+                }.items(),
+            )
+        )
+    elif controller in ["xbox", "xbox360"]:
         control_nodes.append(
             IncludeLaunchDescription(
                 launch_description_source=PythonLaunchDescriptionSource(
@@ -186,7 +214,10 @@ def launch_setup(context):
             launch_arguments={
                 "ur_type": ur_type,
                 "robot_ip": robot_ip,
+                "robot_name": robot_name,
+                "tf_prefix": tf_prefix,
                 "ee_type": ee_type,
+                "use_mock_hardware": use_mock_hardware,
                 "launch_rviz": "false",
                 "use_sim_time": use_sim_time,
             }.items(),
@@ -203,11 +234,6 @@ def launch_setup(context):
                 "planning_scene_topic": "monitored_planning_scene",
                 "use_sim_time": use_sim_time,
             }.items(),
-        )
-        traj_ctrl_name = (
-            "joint_trajectory_controller"
-            if use_mock_hardware.perform(context).lower() == "true"
-            else "scaled_joint_trajectory_controller"
         )
         named_target_node = Node(
             package="morpheus_trajectory",
@@ -364,14 +390,31 @@ def generate_launch_description():
             description="Type of control device.",
             choices=[
                 "",
+                "none",
                 "gamepad",
                 "ps4",
                 "xbox",
+                "xbox360",
                 "keyboard",
                 "leader_follower",
                 "factr",
             ],
             default_value="gamepad",
+        ),
+        DeclareLaunchArgument(
+            "robot_name",
+            default_value=LaunchConfiguration("ur_type"),
+            description="Namespace / name of the UR robot.",
+        ),
+        DeclareLaunchArgument(
+            "tf_prefix",
+            default_value="",
+            description="tf_prefix for UR joints and links.",
+        ),
+        DeclareLaunchArgument(
+            "trajectory_controller",
+            default_value="",
+            description="Trajectory controller override for UR MoveIt named-target actions.",
         ),
         DeclareLaunchArgument(
             "frame_id",

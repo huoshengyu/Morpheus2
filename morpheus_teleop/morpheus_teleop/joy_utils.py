@@ -57,6 +57,32 @@ bm = {
     }
 
 
+bm_xbox360 = {
+    'GRIPPER_PWM_DEC':  (0, 0),
+    'GRIPPER_OPEN':     (0, 1),
+    'GRIPPER_PWM_INC':  (0, 2),
+    'GRIPPER_CLOSE':    (0, 3),
+    'SLEEP_POSE':       (0, 4),
+    'FRAME_SWAP':       (0, 5),
+    'HOME_POSE':        (0, 6),
+    'FLIP_EE_X':        (0, 7),
+    'FLIP_EE_ROLL':     (0, 8),
+    'WAIST_CCW':        (0, 9),
+    'WAIST_CW':         (0, 10),
+    'SPEED_INC':        (0, 11),
+    'SPEED_DEC':        (0, 12),
+    'SPEED_COARSE':     (0, 13),
+    'SPEED_FINE':       (0, 14),
+    # Axes: [-Lstick x, Lstick y, LT(1..-1), -Rstick x, Rstick y, RT(1..-1)]
+    'EE_X':             (1, 0),
+    'EE_Z':             (1, 1),
+    'EE_Y_INC':         (1, 2),
+    'EE_ROLL':          (1, 3),
+    'EE_PITCH':         (1, 4),
+    'EE_Y_DEC':         (1, 5),
+}
+
+
 def joy_msg_to_dict(
     msg,
     linear_scale=1.0,
@@ -65,11 +91,20 @@ def joy_msg_to_dict(
     input_max=1.0,
     output_max=1.0,
     logger=get_logger('joy_utils'),
+    controller_type='gamepad',
 ):
     """Convert joy_msg inputs to command outputs."""
     # Get button and axis values from joy_msg
     buttons = np.array(msg.buttons)
-    axes = np.array(msg.axes)
+    axes = np.array(msg.axes, dtype=float)
+    is_xbox360 = controller_type == 'xbox360'
+    active_bm = bm_xbox360 if is_xbox360 else bm
+
+    if is_xbox360:
+        # Normalize Xbox 360 LT (axis 2) and RT (axis 5) from resting +1.0..-1.0 into [0, 1]
+        for trig_idx in (2, 5):
+            if trig_idx < len(axes):
+                axes[trig_idx] = (1.0 - float(np.clip(axes[trig_idx], -1.0, 1.0))) * 0.5
 
     # Set a deadzone and a limit in input values
     for i in range(len(axes)):
@@ -89,7 +124,7 @@ def joy_msg_to_dict(
     joy_dict = {}
     try:
         # Retrieve movement controls by name
-        for key, value in bm.items():
+        for key, value in active_bm.items():
             joy_dict[key] = cmd[value]
         # Apply motion scaling factors
         joy_dict['EE_X'] *= linear_scale

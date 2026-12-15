@@ -89,6 +89,21 @@ def declare_arguments():
             default_value="",
         ),
         DeclareLaunchArgument(
+            "tf_prefix",
+            default_value="",
+            description="tf_prefix of the UR arm and end-effector links.",
+        ),
+        DeclareLaunchArgument(
+            "use_mock_hardware",
+            default_value="false",
+            description="Select joint_trajectory_controller as default when using mock hardware.",
+        ),
+        DeclareLaunchArgument(
+            "use_gazebo",
+            default_value="false",
+            description="Select joint_trajectory_controller as default in Gazebo.",
+        ),
+        DeclareLaunchArgument(
             'robot_name',
             default_value=LaunchConfiguration('ur_type'),
             description='Name / namespace of the robot',
@@ -120,28 +135,72 @@ def declare_arguments():
 def launch_setup(context):
     launch_rviz = LaunchConfiguration("launch_rviz").perform(context).lower() == "true"
     ur_type = LaunchConfiguration("ur_type")
+    ur_type_str = ur_type.perform(context)
     ee_type = LaunchConfiguration("ee_type")
+    ee_str = ee_type.perform(context)
+    tf_prefix_str = LaunchConfiguration("tf_prefix").perform(context)
     robot_name = LaunchConfiguration("robot_name")
     warehouse_sqlite_path = LaunchConfiguration("warehouse_sqlite_path").perform(context)
     launch_servo = LaunchConfiguration("launch_servo").perform(context).lower() == "true"
     use_sim_time = LaunchConfiguration("use_sim_time")
     publish_robot_description_semantic = LaunchConfiguration("publish_robot_description_semantic")
+    use_mock_or_gz = (
+        LaunchConfiguration("use_mock_hardware").perform(context).lower() == "true"
+        or LaunchConfiguration("use_gazebo").perform(context).lower() == "true"
+    )
+
+    moveit_share = Path(get_package_share_directory("morpheus_moveit"))
+    cfg_dir = "ur5e"
+    if (moveit_share / "config" / ur_type_str / "kinematics.yaml").is_file():
+        cfg_dir = ur_type_str
 
     # 1. Build MoveIt Configurations
     moveit_config_builder = (
         MoveItConfigsBuilder(robot_name="ur", package_name="morpheus_moveit")
     )
     srdf_file = get_package_share_directory("morpheus_description") / Path("srdf") / Path("scenes") / "ur.srdf.xacro"
-    if ee_type.perform(context):
-        srdf_file = get_package_share_directory("morpheus_description") / Path("srdf") / Path("scenes") / Path("ur_" + ee_type.perform(context) + ".srdf.xacro")
-    moveit_config_builder.robot_description_semantic(srdf_file, {"name": ur_type})
-    moveit_config_builder.robot_description_kinematics(Path("config") / ur_type.perform(context) / "kinematics.yaml")
-    moveit_config_builder.joint_limits(Path("config") / ur_type.perform(context) / "joint_limits.yaml")
-    moveit_config_builder.pilz_cartesian_limits(Path("config") / ur_type.perform(context) / "pilz_cartesian_limits.yaml")
-    moveit_config_builder.trajectory_execution(Path("config") / ur_type.perform(context) / "moveit_controllers.yaml")
-    moveit_config_builder.sensors_3d(Path("config") / ur_type.perform(context) / "sensors_3d.yaml")
+    if ee_str:
+        srdf_file = get_package_share_directory("morpheus_description") / Path("srdf") / Path("scenes") / Path("ur_" + ee_str + ".srdf.xacro")
+    moveit_config_builder.robot_description_semantic(srdf_file, {"name": ur_type, "prefix": tf_prefix_str})
+    moveit_config_builder.robot_description_kinematics(Path("config") / cfg_dir / "kinematics.yaml")
+    moveit_config_builder.joint_limits(Path("config") / cfg_dir / "joint_limits.yaml")
+    moveit_config_builder.pilz_cartesian_limits(Path("config") / cfg_dir / "pilz_cartesian_limits.yaml")
+    moveit_config_builder.trajectory_execution(Path("config") / cfg_dir / "moveit_controllers.yaml")
+    moveit_config_builder.sensors_3d(Path("config") / cfg_dir / "sensors_3d.yaml")
 
     moveit_config = moveit_config_builder.to_moveit_configs()
+
+    controllers_yaml = load_yaml("morpheus_moveit", f"config/{cfg_dir}/moveit_controllers.yaml") or {}
+    mgr_cfg = dict(controllers_yaml.get("moveit_simple_controller_manager", {}))
+    ctrl_names = list(mgr_cfg.get("controller_names", ["scaled_joint_trajectory_controller", "joint_trajectory_controller"]))
+    for arm_ctrl in ("scaled_joint_trajectory_controller", "joint_trajectory_controller"):
+        if arm_ctrl in mgr_cfg:
+            mgr_cfg[arm_ctrl] = dict(mgr_cfg[arm_ctrl])
+            mgr_cfg[arm_ctrl]["joints"] = [f"{tf_prefix_str}{j}" for j in mgr_cfg[arm_ctrl]["joints"]]
+            mgr_cfg[arm_ctrl]["default"] = (
+                (arm_ctrl == "joint_trajectory_controller") if use_mock_or_gz else (arm_ctrl == "scaled_joint_trajectory_controller")
+            )
+    if ee_str == "robotiq":
+        ctrl_names.append("robotiq_gripper_controller")
+        mgr_cfg["robotiq_gripper_controller"] = {
+            "action_ns": "gripper_cmd",
+            "type": "ParallelGripperCommand",
+            "default": True,
+            "joints": [f"{tf_prefix_str}robotiq_85_left_knuckle_joint"],
+        }
+    elif ee_str == "onrobot":
+        ctrl_names.append("onrobot_gripper_controller")
+        mgr_cfg["onrobot_gripper_controller"] = {
+            "action_ns": "gripper_cmd",
+            "type": "ParallelGripperCommand",
+            "default": True,
+            "joints": [f"{tf_prefix_str}finger_width"],
+        }
+    mgr_cfg["controller_names"] = ctrl_names
+    dynamic_controller_override = {
+        "moveit_simple_controller_manager": mgr_cfg,
+        "moveit_controller_manager": "moveit_simple_controller_manager/MoveItSimpleControllerManager",
+    }
 
     warehouse_ros_config = {
         "warehouse_plugin": "warehouse_ros_sqlite::DatabaseConnection",
@@ -168,6 +227,7 @@ def launch_setup(context):
         output="screen",
         parameters=[
             moveit_config.to_dict(),
+            dynamic_controller_override,
             warehouse_ros_config,
             {
                 "use_sim_time": use_sim_time.perform(context).lower() == "true",
@@ -177,7 +237,7 @@ def launch_setup(context):
     )
 
     # 4. MoveIt Servo Node (optional)
-    servo_yaml = load_yaml("morpheus_moveit", f"config/{ur_type.perform(context)}/ur_servo.yaml")
+    servo_yaml = load_yaml("morpheus_moveit", f"config/{cfg_dir}/ur_servo.yaml")
     if servo_yaml is None:
         servo_yaml = load_yaml("ur_moveit_config", "config/ur_servo.yaml")
     if isinstance(servo_yaml, dict):

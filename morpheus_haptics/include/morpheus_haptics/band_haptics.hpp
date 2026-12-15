@@ -61,23 +61,33 @@ struct BandPulseCommand
  */
 inline char classifyBandLink(const std::string& link1, const std::string& link2)
 {
-  auto matches = [&](const std::string& pattern) {
-    return (link1.find(pattern) != std::string::npos ||
-            link2.find(pattern) != std::string::npos);
+  auto classify_single = [](const std::string& link, char& out) -> bool {
+    auto has = [&](const std::string& pattern) {
+      return link.find(pattern) != std::string::npos;
+    };
+    if (has("gripper") || has("tool0") || has("ee_gripper") ||
+        has("finger") || has("wrist"))
+    {
+      out = '1';
+      return true;
+    }
+    if (has("forearm") || has("elbow"))
+    {
+      out = '2';
+      return true;
+    }
+    if (has("upper_arm") || has("shoulder") || has("base") || has("waist"))
+    {
+      out = '3';
+      return true;
+    }
+    return false;
   };
 
-  if (matches("gripper") || matches("tool0") || matches("ee_gripper") ||
-      matches("finger") || matches("wrist"))
+  char out = '1';
+  if (classify_single(link1, out) || classify_single(link2, out))
   {
-    return '1';
-  }
-  if (matches("forearm") || matches("elbow"))
-  {
-    return '2';
-  }
-  if (matches("upper_arm") || matches("shoulder") || matches("base") || matches("waist"))
-  {
-    return '3';
+    return out;
   }
   return '1';
 }

@@ -33,7 +33,11 @@ class AnalysisNode : public rclcpp::Node
 public:
   AnalysisNode() : Node("analysis_node")
   {
-    this->declare_parameter("data_dir", std::string("/root/ros2_ws/data"));
+    const char * home_env = std::getenv("HOME");
+    std::string default_dir = fs::exists("/root/ros2_ws")
+      ? "/root/ros2_ws/data"
+      : (home_env ? std::string(home_env) + "/morpheus_data" : ".");
+    this->declare_parameter("data_dir", default_dir);
     this->declare_parameter("filename", std::string(""));
     data_dir_ = this->get_parameter("data_dir").as_string();
   }
@@ -116,18 +120,28 @@ public:
     double t_start = 0.0;
     double t_end = 0.0;
     bool has_timestamps = false;
-    if (!headers_.empty() && headers_[0] == "timestamp" &&
-        !rows_.empty() && !rows_.front().empty() && !rows_.back().empty())
+    if (!headers_.empty() && headers_[0] == "timestamp" && !rows_.empty())
     {
-      try
+      bool found_start = false;
+      for (const auto& row : rows_)
       {
-        t_start = std::stod(rows_.front().front());
-        t_end = std::stod(rows_.back().front());
-        has_timestamps = true;
-      }
-      catch (const std::exception&)
-      {
-        has_timestamps = false;
+        if (!row.empty() && !row.front().empty())
+        {
+          try
+          {
+            const double ts = std::stod(row.front());
+            if (!found_start)
+            {
+              t_start = ts;
+              found_start = true;
+            }
+            t_end = ts;
+            has_timestamps = true;
+          }
+          catch (const std::exception&)
+          {
+          }
+        }
       }
     }
 

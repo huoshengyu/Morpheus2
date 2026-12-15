@@ -89,3 +89,22 @@ def test_joy_msg_to_dict_deadzone_and_short_arrays():
     assert np.isclose(result['EE_X'], 0.0)
     assert np.isclose(result['EE_Z'], 1.0)
     assert np.isclose(result['EE_Y'], 0.0)
+
+
+def test_joy_msg_to_dict_xbox360_triggers_and_right_stick():
+    """Verify xbox360 controller_type maps resting triggers (+1->0) and right stick axes."""
+    joy = Joy()
+    joy.buttons = [0] * 15
+    # Resting triggers at +1.0 -> 0.0; LT=-1.0 (full press -> 1.0), RT=+1.0 (unpressed -> 0.0)
+    joy.axes = [0.0, 0.0, -1.0, 0.5, -0.5, 1.0]
+    result = joy_msg_to_dict(
+        joy,
+        linear_scale=1.0,
+        angular_scale=1.0,
+        controller_type='xbox360',
+    )
+    assert np.isclose(result['EE_Y_INC'], 1.0)
+    assert np.isclose(result['EE_Y_DEC'], 0.0)
+    assert np.isclose(result['EE_Y'], 0.5)
+    assert np.isclose(result['EE_ROLL'], 0.5)
+    assert np.isclose(result['EE_PITCH'], -0.5)

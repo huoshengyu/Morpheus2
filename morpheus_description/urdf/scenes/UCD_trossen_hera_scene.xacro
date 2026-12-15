@@ -19,8 +19,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="vx300s">
 
-    <!-- Trossen scene (already calls the Trossen macro) -->
-    <xacro:include filename="$(find morpheus_description)/urdf/scenes/trossen_scene.xacro" />
+    <!-- Trossen VX300s -->
+    <xacro:arg name="use_world_frame" default="true" />
+    <xacro:include filename="$(find interbotix_xsarm_descriptions)/urdf/vx300s.urdf.xacro" />
 
     <!-- Hera version of the obstacle course -->
     <xacro:include filename="$(find morpheus_description)/urdf/macros/UCD_obstacle_course.xacro" />
@@ -40,10 +41,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     <xacro:hera_table
         prefix=""
         parent="world"
-        x="${(0.6050 + (-0.3240)) / 2 + 0.0254 * (-0.5)}"
-        y="${0.2255 + (0.0254 * -12)}"
-        z="${0.0254 * 34.75}"
-    />
+    >
+        <origin
+            xyz="${(0.6050 + (-0.3240)) / 2 + 0.0254 * (-0.5)} ${0.2255 + (0.0254 * -12)} ${0.0254 * 34.75}"
+            rpy="0 0 0"
+        />
+    </xacro:hera_table>
     <!-- The table is centered such that the obstacle course fits neatly within its dimensions (3'x2') -->
     <!-- Adjustments to the obstacle course position therefore must also be applied to the table -->
 

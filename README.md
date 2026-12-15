@@ -19,8 +19,8 @@
   - [All-in-One Launch Files](#all-in-one-launch-files)
   - [FACTR Teleoperation & Interactive Simulation](#factr-teleoperation--interactive-simulation)
   - [Modular Package Launches](#modular-package-launches)
-  - [Legacy GELLO Leader-Follower](#legacy-gello-leader-follower)
 - [Arduino Haptics Setup (`/dev/arduino`)](#arduino-haptics-setup-devarduino)
+- [FACTR Dynamixel USB Latency Setup (`latency_timer=1`)](#factr-dynamixel-usb-latency-setup-latency_timer1)
 - [Pupil Neon Eye-Tracking Network Check](#pupil-neon-eye-tracking-network-check)
 - [Testing & Verification](#testing--verification)
 - [Lab Reference](#lab-reference)
@@ -46,9 +46,8 @@ The repository sits inside `/root/ros2_ws/src` in the Docker container and uses 
 | `morpheus_data` | Session orchestration and synchronized CSV / MCAP rosbag2 recording | `data.launch.py` |
 | `morpheus_analysis` | Post-hoc CSV analysis and plotting utilities | `analysis.launch.py`, `scripts/analysis.py` |
 | `morpheus_msgs` | Custom `.msg`, `.srv`, and `.action` interfaces | — |
-| `morpheus_gui` | Placeholder package for future Qt/PyQt6 GUI development | — |
 
-Key submodules in `src/submodules/` include `FACTR_Teleop` (bilateral force-feedback leader-follower teleoperation), `gello_software`, `DynamixelSDK`, and the Trossen/Universal Robots ROS 2 stacks.
+Key submodules in `src/submodules/` include `FACTR_Teleop` (bilateral force-feedback leader-follower teleoperation), `gello_software`, `DynamixelSDK`, `onrobot_driver` / `onrobot_description`, `robotiq_ros`, and the Trossen/Universal Robots ROS 2 stacks.
 
 ---
 
@@ -144,13 +143,19 @@ Key arguments and defaults:
 - `use_mock_hardware` (`false` | `true`, default: `false` — follower robot mock hardware)
 - `use_sim_time` (`false` | `true`, default: `false`)
 - `ee_type` (`""` | `robotiq` | `onrobot`, default: `""`)
-- `controller` (`""` | `gamepad` | `ps4` | `xbox` | `keyboard` | `leader_follower` | `factr`, default: `gamepad`)
+- `connection_type` (`tcp` | `serial`, default: `tcp` — OnRobot gripper connection type when `ee_type:=onrobot`)
+- `gripper_ip` (default: `192.168.1.1` — OnRobot Compute Box IP)
+- `gripper_port` (default: `502` — OnRobot Compute Box Modbus TCP port)
+- `tool_tcp_port` (default: `63352` — Robotiq socket/TCP port)
+- `controller` (`""` | `gamepad` | `ps4` | `xbox` | `xbox360` | `keyboard` | `leader_follower` | `factr`, default: `gamepad`)
 - `frame_id` (default: `base_link`)
 - `use_mock_leader` (`""` | `false` | `true`, default: `""` — matches `use_mock_hardware` unless explicitly overridden)
 - `factr_config` (default: `ur5e.yaml` — YAML file in `factr_teleop/configs/`)
 - `sim_leader_gui` (`false` | `true`, default: `false`)
 - `collision` (`false` | `true`, default: `false`)
 - `collision_haptics` (`false` | `true`, default: `false`)
+- `haptics_protocol` (`sleeve` | `band`, default: `sleeve`)
+- `silent_on_axial` (`false` | `true`, default: `false` — silence `band` haptics on purely axial contacts)
 - `launch_rviz` (`true` | `false`, default: `true`)
 - `spawner` (`false` | `true`, default: `false`)
 - `data` (`false` | `true`, default: `false`)
@@ -182,6 +187,8 @@ Key arguments and defaults:
 - `sim_leader_gui` (`false` | `true`, default: `false`)
 - `collision` (`false` | `true`, default: `false`)
 - `collision_haptics` (`false` | `true`, default: `false`)
+- `haptics_protocol` (`sleeve` | `band`, default: `sleeve`)
+- `silent_on_axial` (`false` | `true`, default: `false` — silence `band` haptics on purely axial contacts)
 - `launch_rviz` (`true` | `false`, default: `true`)
 - `spawner` (`false` | `true`, default: `false`)
 - `data` (`false` | `true`, default: `false`)

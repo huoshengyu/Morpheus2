@@ -26,9 +26,12 @@ from sensor_msgs.msg import JointState
 from morpheus_driver import (
     gripper_action_controller,
     onrobot_action_controller,
+    robotiq_action_controller,
     robotiq_socket_controller,
 )
 from morpheus_driver.gripper_action_controller import GripperActionController
+from morpheus_driver.onrobot_action_controller import OnRobotGripperController
+from morpheus_driver.robotiq_action_controller import RobotiqGripperController
 from morpheus_driver.robotiq_socket_controller import RobotiqSocketController
 
 
@@ -95,7 +98,7 @@ def test_move_to_position_normalizes_current_position():
 
 
 def test_robotiq_socket_handles_position_only_and_empty_joint_state():
-    """Verify RobotiqSocketController ignores empty commands and defaults missing fields."""
+    """Verify RobotiqSocketController ignores empty commands and scales [0,1] -> [0..255]."""
     mock_ctrl = MagicMock()
 
     def get_param(name):
@@ -112,7 +115,35 @@ def test_robotiq_socket_handles_position_only_and_empty_joint_state():
     pos_only_msg = JointState()
     pos_only_msg.position = [0.6]
     RobotiqSocketController._gripper_command_callback(mock_ctrl, pos_only_msg)
-    mock_ctrl.move.assert_called_once_with(position=0.6, speed=0.1, force=50.0)
+    mock_ctrl.move.assert_called_once_with(position=153, speed=255, force=255)
+
+    mock_ctrl.move.reset_mock()
+    scaled_msg = JointState()
+    scaled_msg.position = [1.2]
+    scaled_msg.velocity = [0.05]
+    scaled_msg.effort = [25.0]
+    RobotiqSocketController._gripper_command_callback(mock_ctrl, scaled_msg)
+    mock_ctrl.move.assert_called_once_with(position=255, speed=128, force=128)
+
+
+def test_gripper_subclasses_instantiate_cleanly_with_action_name():
+    """Verify OnRobot and Robotiq gripper subclasses declare action_name without crashing."""
+    with patch.object(GripperActionController, '_wait_for_action_server', return_value=None):
+        onrobot_node = OnRobotGripperController(node_name='test_onrobot_ctrl')
+        robotiq_node = RobotiqGripperController(node_name='test_robotiq_ctrl')
+    try:
+        assert (
+            onrobot_node.get_parameter('action_name').value
+            == 'onrobot_gripper_controller/gripper_cmd'
+        )
+        assert (
+            robotiq_node.get_parameter('action_name').value
+            == 'robotiq_gripper_controller/gripper_cmd'
+        )
+        assert robotiq_action_controller.main is not None
+    finally:
+        onrobot_node.destroy_node()
+        robotiq_node.destroy_node()
 
 
 def test_gripper_mains_spin_without_demo_sequence():

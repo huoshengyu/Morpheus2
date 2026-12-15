@@ -112,16 +112,28 @@ public:
             std::bind(&MoveToNamedTargetActionServer::handle_accepted, this, _1));
     }
 
+    ~MoveToNamedTargetActionServer() override
+    {
+        if (execute_thread_.joinable())
+        {
+            execute_thread_.join();
+        }
+    }
+
     std::shared_ptr<rclcpp::Node> initialize()
     {
-        std::lock_guard<std::mutex> lock(execute_mutex_);
+        std::lock_guard<std::mutex> lock(mgi_init_mutex_);
         ensure_move_group_interface();
         return shared_from_this();
     }
 
 private:
+    std::mutex mgi_init_mutex_;
+    std::thread execute_thread_;
+
     bool ensure_move_group_interface()
     {
+        std::lock_guard<std::mutex> lock(mgi_init_mutex_);
         if (!move_group_interface_)
         {
             move_group_interface_ = std::make_shared<moveit::planning_interface::MoveGroupInterface>(
@@ -288,10 +300,6 @@ private:
     // Swap from trajectory controller, reactivating previously active controllers
     bool from_trajectory_controller()
     {
-        if (conflicting_controllers_.empty())
-        {
-            return true;
-        }
         std::vector<std::string> trajectory_controllers = {trajectory_controller_};
         return switch_controller(conflicting_controllers_, trajectory_controllers);
     }
@@ -304,7 +312,7 @@ private:
     {
         RCLCPP_INFO(this->get_logger(), "Received goal request with target_name %s", goal->target_name.c_str());
         (void)uuid;
-        if (goal_active_.load())
+        if (goal_active_.exchange(true))
         {
             RCLCPP_WARN(this->get_logger(), "Rejecting goal '%s': another goal is already active", goal->target_name.c_str());
             return rclcpp_action::GoalResponse::REJECT;
@@ -318,9 +326,14 @@ private:
     {
         RCLCPP_INFO(this->get_logger(), "Received request to cancel goal");
         (void)goal_handle;
-        if (move_group_interface_)
+        std::shared_ptr<moveit::planning_interface::MoveGroupInterface> mgi;
         {
-            move_group_interface_->stop();
+            std::lock_guard<std::mutex> lock(mgi_init_mutex_);
+            mgi = move_group_interface_;
+        }
+        if (mgi)
+        {
+            mgi->stop();
         }
         return rclcpp_action::CancelResponse::ACCEPT;
     };
@@ -330,9 +343,13 @@ private:
         const std::shared_ptr<GoalHandle> goal_handle)
     {
         using namespace std::placeholders;
-        goal_active_.store(true);
-        // this needs to return quickly to avoid blocking the executor, so spin up a new thread
-        std::thread{std::bind(&MoveToNamedTargetActionServer::execute, this, _1), goal_handle}.detach();
+        if (execute_thread_.joinable())
+        {
+            execute_thread_.join();
+        }
+        execute_thread_ = std::thread(
+            std::bind(&MoveToNamedTargetActionServer::execute, this, _1),
+            goal_handle);
     };
 
     // Execute action
@@ -372,9 +389,20 @@ private:
         {
             std::vector<std::string> trajectory_controllers = {trajectory_controller_};
             move_group_interface_->setStartStateToCurrentState();
-            move_group_interface_->setNamedTarget(goal->target_name);
-
-            error_code = move_group_interface_->plan(plan_);
+            try
+            {
+                move_group_interface_->setNamedTarget(goal->target_name);
+                error_code = move_group_interface_->plan(plan_);
+            }
+            catch (const std::exception & e)
+            {
+                RCLCPP_ERROR(
+                    this->get_logger(),
+                    "Failed to set named target '%s': %s",
+                    goal->target_name.c_str(),
+                    e.what());
+                error_code.val = moveit_msgs::msg::MoveItErrorCodes::INVALID_GOAL_CONSTRAINTS;
+            }
             if (goal_handle->is_canceling())
             {
                 canceled = true;

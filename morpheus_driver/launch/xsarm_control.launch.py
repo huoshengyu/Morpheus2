@@ -16,6 +16,9 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # ---------------------------------------------------------------------------
 
+import os
+
+from ament_index_python.packages import get_package_share_directory
 from interbotix_xs_modules.xs_common import (
     get_interbotix_xsarm_models,
 )
@@ -66,14 +69,18 @@ def launch_setup(context, *args, **kwargs):
         hardware_type_launch_arg=hardware_type_launch_arg
     )
 
+    robot_model_str = LaunchConfiguration('robot_model').perform(context).strip()
+    driver_share = get_package_share_directory('morpheus_driver')
+    ctrl_candidate = os.path.join(
+        driver_share, 'config', 'trossen', robot_model_str, 'controllers.yaml'
+    )
+    ctrl_path = (
+        ctrl_candidate
+        if os.path.isfile(ctrl_candidate)
+        else os.path.join(driver_share, 'config', 'trossen', 'vx300s', 'controllers.yaml')
+    )
     ros2_control_controllers_config_parameter_file = ParameterFile(
-        param_file=PathJoinSubstitution([
-            FindPackageShare('morpheus_driver'),
-            'config',
-            'trossen',
-            'vx300s',
-            'controllers.yaml',
-        ]),
+        param_file=ctrl_path,
         allow_substs=True
     )
 
@@ -143,6 +150,7 @@ def launch_setup(context, *args, **kwargs):
             'rvizconfig': rviz_config_file,
             'robot_description': robot_description_launch_arg,
             'hardware_type': hardware_type_launch_arg,
+            'use_sim_time': use_sim_time_param,
         }.items(),
     )
     nodes_to_start.append(xsarm_descriptions_launch_include)
@@ -153,7 +161,7 @@ def launch_setup(context, *args, **kwargs):
         executable='ros2_control_node',
         namespace=robot_name_launch_arg,
         parameters=[
-            {'hardware_type': hardware_type_launch_arg, 'use_sim_time': use_sim_time_param},
+            {'robot_description': robot_description_launch_arg, 'use_sim_time': use_sim_time_param},
             ros2_control_controllers_config_parameter_file,
         ],
         output={'both': 'screen'},
@@ -349,6 +357,7 @@ def generate_launch_description():
                 'forward_position_controller',
                 'cartesian_compliance_controller',
                 'cartesian_force_controller',
+                'motion_control_handle',
             ),
             description='arm controller to activate initially at startup.',
         )

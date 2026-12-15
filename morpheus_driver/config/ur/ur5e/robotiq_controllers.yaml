@@ -17,7 +17,7 @@
 # ---------------------------------------------------------------------------
 
 # From Robotiq Gripper Driver
-/$(var robot_name):
+/**:
   controller_manager:
     ros__parameters:
       update_rate: 500  # Hz
@@ -31,14 +31,10 @@
       # Humble has no such parameter.  Humble EOL: delete this sentence.
       hardware_components_initial_state:
         shutdown_on_initial_state_failure: false
-      joint_state_broadcaster:
-        type: joint_state_broadcaster/JointStateBroadcaster
       robotiq_gripper_controller:
         type: robotiq_controllers/GripperActionController
       robotiq_activation_controller:
         type: robotiq_controllers/RobotiqActivationController
-      robotiq_gripper_status_broadcaster:
-        type: robotiq_controllers/GripperStatusBroadcaster
 
   robotiq_gripper_controller:
     ros__parameters:

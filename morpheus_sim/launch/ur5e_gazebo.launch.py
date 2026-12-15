@@ -17,13 +17,38 @@
 # ---------------------------------------------------------------------------
 
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import PathJoinSubstitution
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
+    """Launch UR5e Gazebo simulation alongside MoveIt."""
+    declared_arguments = [
+        DeclareLaunchArgument(
+            'ur_type',
+            default_value='ur5e',
+            description='Type/series of used UR robot.',
+        ),
+        DeclareLaunchArgument(
+            'ee_type',
+            default_value='',
+            choices=['', 'robotiq', 'onrobot'],
+            description='End effector attached in simulation.',
+        ),
+        DeclareLaunchArgument(
+            'initial_joint_controller',
+            default_value='joint_trajectory_controller',
+            description='Initial arm controller started in Gazebo.',
+        ),
+        DeclareLaunchArgument(
+            'launch_servo',
+            default_value='false',
+            description='Launch MoveIt Servo (requires forward_position_controller).',
+        ),
+    ]
+
     ur_sim_gz_pkg_path = FindPackageShare('ur_simulation_gz')
     ur_sim_control_launch_file = PathJoinSubstitution(
         [ur_sim_gz_pkg_path, 'launch', 'ur_sim_control.launch.py']
@@ -45,41 +70,34 @@ def generate_launch_description():
         [morpheus_description_pkg_path, 'rviz', 'morpheus_ur5e.rviz']
     )
 
-    initial_joint_controller = 'cartesian_compliance_controller'
-
-    ur_type = 'ur5e'
-
     ur_sim_control_description = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            [ur_sim_control_launch_file]),
-        launch_arguments=[('ur_type', ur_type),
-                          ('controllers_file', controllers_file),
-                          ('description_file', description_file),
-                          ('rviz_config_file', rviz_config_file),
-                          ('initial_joint_controller', initial_joint_controller),
-                          ('use_sim_time', 'true'),
-                          ('launch_rviz', 'false')],
+        PythonLaunchDescriptionSource([ur_sim_control_launch_file]),
+        launch_arguments=[
+            ('ur_type', LaunchConfiguration('ur_type')),
+            ('ee_type', LaunchConfiguration('ee_type')),
+            ('controllers_file', controllers_file),
+            ('description_file', description_file),
+            ('rviz_config_file', rviz_config_file),
+            ('initial_joint_controller', LaunchConfiguration('initial_joint_controller')),
+            ('use_sim_time', 'true'),
+            ('launch_rviz', 'false'),
+        ],
     )
 
     moveit_description = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            [moveit_launch_file]),
-        launch_arguments=[('ur_type', ur_type),
-                          ('robot_name', ''),
-                          ('ee_type', ''),
-                          ('launch_servo', 'true'),
-                          ('use_sim_time', 'true'),
-                          ('launch_rviz', 'true')],
+        PythonLaunchDescriptionSource([moveit_launch_file]),
+        launch_arguments=[
+            ('ur_type', LaunchConfiguration('ur_type')),
+            ('robot_name', ''),
+            ('ee_type', LaunchConfiguration('ee_type')),
+            ('launch_servo', LaunchConfiguration('launch_servo')),
+            ('use_gazebo', 'true'),
+            ('use_sim_time', 'true'),
+            ('launch_rviz', 'true'),
+        ],
     )
 
-    # Create the launch description and populate
-    ld = LaunchDescription()
-
-    # Add the actions to launch all of the bridge + spawn_model nodes
-    ld.add_action(ur_sim_control_description)
-    ld.add_action(moveit_description)
-
-    return ld
+    return LaunchDescription(declared_arguments + [ur_sim_control_description, moveit_description])
 
 
 if __name__ == '__main__':

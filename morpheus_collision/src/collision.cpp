@@ -71,7 +71,6 @@ public:
     std::string planning_scene_world_topic_;
     std::string planning_scene_topic_;
     std::string planning_scene_service_;
-    std::string monitored_planning_scene_topic_;
 
     // Declare publishers
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr contactmap_string_publisher_;
@@ -94,8 +93,8 @@ public:
     // Declare collision info variables
     collision_detection::CollisionRequest c_req_;
     collision_detection::CollisionResult c_res_;
-    const collision_detection::CollisionEnvHybrid* collision_env_hybrid_;
-    const collision_detection::CollisionEnvDistanceField* collision_env_distance_field_;
+    const collision_detection::CollisionEnvHybrid* collision_env_hybrid_{nullptr};
+    const collision_detection::CollisionEnvDistanceField* collision_env_distance_field_{nullptr};
     collision_detection::GroupStateRepresentationPtr gsr_;
     std::vector<collision_detection::Contact> sorted_contacts_;
     std::vector<collision_detection::Contact> yaw_contacts_;
@@ -144,7 +143,6 @@ public:
         declare_if_not_declared("planning_scene_world_topic", "planning_scene_world");
         declare_if_not_declared("planning_scene_topic", "planning_scene");
         declare_if_not_declared("planning_scene_service", "get_planning_scene");
-        declare_if_not_declared("monitored_planning_scene_topic", "monitored_planning_scene");
         declare_if_not_declared("robot_description", "");
         declare_if_not_declared("robot_description_semantic", "");
         declare_if_not_declared("planning_frame", "world");
@@ -160,7 +158,6 @@ public:
         planning_scene_world_topic_ = this->get_parameter("planning_scene_world_topic").as_string();
         planning_scene_topic_ = this->get_parameter("planning_scene_topic").as_string();
         planning_scene_service_ = this->get_parameter("planning_scene_service").as_string();
-        monitored_planning_scene_topic_ = this->get_parameter("monitored_planning_scene_topic").as_string();
 
         // Create collision publishers
         contactmap_string_publisher_ = this->create_publisher<std_msgs::msg::String>("collision/contactmap/string", 1);
@@ -343,11 +340,17 @@ public:
                       Eigen::Vector3d& resultant_force,
                       Eigen::Vector3d& resultant_moment) 
     {
-        assert(forces.size() == points.size() && "Forces and points vectors must have the same size.");
-
         resultant_force = Eigen::Vector3d::Zero();
         resultant_moment = Eigen::Vector3d::Zero();
-        for (size_t i = 0; i < forces.size(); ++i) {
+        const size_t count = std::min(forces.size(), points.size());
+        if (forces.size() != points.size())
+        {
+            RCLCPP_WARN(
+                this->get_logger(),
+                "Mismatch between forces (%zu) and points (%zu) in getResultant; clamping to %zu.",
+                forces.size(), points.size(), count);
+        }
+        for (size_t i = 0; i < count; ++i) {
             Eigen::Vector3d offset_point = points[i] - reference_point; // Vector from reference point to application point
             resultant_force += forces[i]; // Sum of forces
             resultant_moment += offset_point.cross(forces[i]).real(); // Sum of moments (r × F)
@@ -356,6 +359,11 @@ public:
 
     void getLinkNameByIndex(const collision_detection::GroupStateRepresentationConstPtr& gsr, const std::size_t& index, std::string& link_name)
     {
+        if (!gsr || !gsr->dfce_)
+        {
+            link_name.clear();
+            return;
+        }
         try
         {
             if (index < gsr->dfce_->link_names_.size())
@@ -367,8 +375,16 @@ public:
             {
                 // For attached objects, get the parent link name and use the posed vector decomposition points
                 const std::size_t attached_index = index - gsr->dfce_->link_names_.size();
-                link_name = gsr->dfce_->state_->getRigidlyConnectedParentLinkModel(gsr->dfce_->attached_body_names_[attached_index])->getName();
-                
+                if (attached_index < gsr->dfce_->attached_body_names_.size() && gsr->dfce_->state_)
+                {
+                    const auto* parent_link = gsr->dfce_->state_->getRigidlyConnectedParentLinkModel(
+                        gsr->dfce_->attached_body_names_[attached_index]);
+                    link_name = parent_link ? parent_link->getName() : "";
+                }
+                else
+                {
+                    link_name.clear();
+                }
             }
         }
         catch (const std::exception& e)
@@ -381,12 +397,17 @@ public:
                                   const std::size_t& index,
                                   EigenSTL::vector_Vector3d& gradient_points)
     {
+        if (!gsr || !gsr->dfce_)
+        {
+            gradient_points.clear();
+            return;
+        }
         try
         {
             if (index < gsr->dfce_->link_names_.size())
             {
                 // For robot links, use the link name and posed decomposition points
-                if (gsr->link_body_decompositions_[index])
+                if (index < gsr->link_body_decompositions_.size() && gsr->link_body_decompositions_[index])
                 {
                     gradient_points = gsr->link_body_decompositions_[index]->getSphereCenters();
                 }
@@ -394,13 +415,13 @@ public:
                 {
                     gradient_points.clear();
                 }
-                
             }
             else
             {
                 // For attached objects, get the parent link and use the posed vector decomposition points
                 const std::size_t attached_index = index - gsr->dfce_->link_names_.size();
-                if (gsr->attached_body_decompositions_[attached_index])
+                if (attached_index < gsr->attached_body_decompositions_.size() &&
+                    gsr->attached_body_decompositions_[attached_index])
                 {
                     gradient_points = gsr->attached_body_decompositions_[attached_index]->getSphereCenters();
                 }
@@ -628,43 +649,64 @@ public:
 
     void update()
     {
-        // Update the collision result, based on the collision request
+        // Acquire a single read lock for the entire update cycle to prevent planning-scene tearing.
+        auto locked_scene = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_);
+        const planning_scene::PlanningSceneConstPtr& scene = locked_scene;
+        if (!scene)
+        {
+            return;
+        }
+
+        // Update the collision result for arm and optional gripper group.
         c_res_.clear();
-        // Get locked planning scene to ensure scene does not change during update
-        planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->checkCollision(c_req_, c_res_);
+        scene->checkCollision(c_req_, c_res_);
+        const auto robot_model = scene->getRobotModel();
+        if (!gripper_group_.empty() && robot_model && robot_model->hasJointModelGroup(gripper_group_))
+        {
+            collision_detection::CollisionRequest gripper_req = c_req_;
+            gripper_req.group_name = gripper_group_;
+            collision_detection::CollisionResult gripper_res;
+            scene->checkCollision(gripper_req, gripper_res);
+            for (const auto& kv : gripper_res.contacts)
+            {
+                auto& dst = c_res_.contacts[kv.first];
+                dst.insert(dst.end(), kv.second.begin(), kv.second.end());
+            }
+            if (gripper_res.collision)
+            {
+                c_res_.collision = true;
+            }
+            if (gripper_res.distance < c_res_.distance)
+            {
+                c_res_.distance = gripper_res.distance;
+            }
+            c_res_.contact_count += gripper_res.contact_count;
+        }
 
         // Get sorted contacts so that the top N can be selected
-        sorted_contacts_ = get_sorted_contacts(c_res_);
+        sorted_contacts_ = get_sorted_contacts(c_res_, *scene);
         // Transform contacts based on yaw, which is assumed to be the first joint of the robot
         yaw_contacts_.clear();
-        if (yaw_joint_.empty() && planning_scene_monitor_)
+        if (yaw_joint_.empty() && robot_model && robot_model->hasJointModelGroup(arm_group_))
         {
-            auto robot_model = planning_scene_monitor_->getRobotModel();
-            if (robot_model && robot_model->hasJointModelGroup(arm_group_))
+            const auto& active_joints = robot_model->getJointModelGroup(arm_group_)->getActiveJointModelNames();
+            if (!active_joints.empty())
             {
-                const auto& active_joints = robot_model->getJointModelGroup(arm_group_)->getActiveJointModelNames();
-                if (!active_joints.empty())
-                {
-                    yaw_joint_ = active_joints[0];
-                    RCLCPP_INFO(this->get_logger(), "Arm group '%s' yaw joint initialized: %s", arm_group_.c_str(), yaw_joint_.c_str());
-                }
+                yaw_joint_ = active_joints[0];
+                RCLCPP_INFO(this->get_logger(), "Arm group '%s' yaw joint initialized: %s", arm_group_.c_str(), yaw_joint_.c_str());
             }
         }
 
         if (!yaw_joint_.empty())
         {
-            auto locked_scene = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_);
-            if (locked_scene)
+            const double* yaw = scene->getCurrentState().getJointPositions(yaw_joint_);
+            if (yaw)
             {
-                const double* yaw = locked_scene->getCurrentState().getJointPositions(yaw_joint_);
-                if (yaw)
+                Eigen::Affine3d yaw_tf;
+                yaw_tf = Eigen::AngleAxisd(-*yaw, Eigen::Vector3d(0.0, 0.0, 1.0));
+                for (auto contact : sorted_contacts_)
                 {
-                    Eigen::Affine3d yaw_tf; // Must be first declared, then assigned since there is no implicit constructor from AngleAxis
-                    yaw_tf = Eigen::AngleAxisd(-*yaw, Eigen::Vector3d(0.0, 0.0, 1.0));
-                    for (auto contact : sorted_contacts_)
-                    {
-                        yaw_contacts_.push_back(transformContact(contact, yaw_tf));
-                    }
+                    yaw_contacts_.push_back(transformContact(contact, yaw_tf));
                 }
             }
         }
@@ -672,19 +714,16 @@ public:
         relative_contacts_.clear();
         for (auto contact : sorted_contacts_)
         {
-            relative_contacts_.push_back(contactToRelativeContact(contact));
+            relative_contacts_.push_back(contactToRelativeContact(contact, *scene));
         }
 
-        {
-            auto locked_scene = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_);
-            getCollisionGradients(
-                c_req_,
-                c_res_,
-                locked_scene->getCurrentState(),
-                &locked_scene->getAllowedCollisionMatrix(),
-                gsr_
-            );
-        }
+        getCollisionGradients(
+            c_req_,
+            c_res_,
+            scene->getCurrentState(),
+            &scene->getAllowedCollisionMatrix(),
+            gsr_
+        );
         if (!gsr_)
         {
             RCLCPP_WARN(this->get_logger(), "Failed to get group state representation.");
@@ -866,7 +905,10 @@ public:
         visualization_msgs::msg::MarkerArray arr;
         getCollisionMarkers(arr);
         RCLCPP_DEBUG(this->get_logger(), "Number of collision markers: %s", std::to_string(arr.markers.size()).c_str());
-        getProximityGradientMarkers(gsr_, arr);
+        if (gsr_)
+        {
+            getProximityGradientMarkers(gsr_, arr);
+        }
         // Get the translation part of the poses
         EigenSTL::vector_Vector3d proximity_points;
         for (const auto& pose : proximity_poses_)
@@ -877,7 +919,9 @@ public:
         publishMarkers(arr);
     }
 
-    std::vector<collision_detection::Contact> get_sorted_contacts(collision_detection::CollisionResult res)
+    std::vector<collision_detection::Contact> get_sorted_contacts(
+        const collision_detection::CollisionResult& res,
+        const planning_scene::PlanningScene& scene)
     {
         std::vector<collision_detection::Contact> sorted_contacts;
         for (auto const& key_value : res.contacts)
@@ -891,7 +935,7 @@ public:
             auto contact = key_value.second[0]; // Only get nearest contact
 
             // Enforce condition
-            if (isRobotObstacleContact(contact))
+            if (isRobotObstacleContact(contact, scene))
             {
                 // Add nearest contact between pair of links
                 sorted_contacts.push_back(setContactDirection(contact));
@@ -931,14 +975,16 @@ public:
         return (type == collision_detection::BodyTypes::ROBOT_ATTACHED);
     }
     
-    bool isRobotObstacleContact(collision_detection::Contact contact)
+    bool isRobotObstacleContact(
+        const collision_detection::Contact& contact,
+        const planning_scene::PlanningScene& scene)
     {
-        // Query locked planning scene's allowed collision matrix to see if contact objects can collide
+        // Query already-locked planning scene's allowed collision matrix to see if contact objects can collide
         collision_detection::AllowedCollision::Type allowed_collision_type;
         bool has_entry = false;
         try
         {
-            has_entry = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getAllowedCollisionMatrix().getEntry(contact.body_name_1, contact.body_name_2, allowed_collision_type);
+            has_entry = scene.getAllowedCollisionMatrix().getEntry(contact.body_name_1, contact.body_name_2, allowed_collision_type);
         }
         catch (const std::exception& e)
         {
@@ -973,6 +1019,13 @@ public:
         }
     }
 
+    bool isRobotObstacleContact(const collision_detection::Contact& contact)
+    {
+        auto locked_scene = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_);
+        const planning_scene::PlanningSceneConstPtr& scene = locked_scene;
+        return scene ? isRobotObstacleContact(contact, *scene) : false;
+    }
+
     std::string contactMapToString(collision_detection::CollisionResult::ContactMap contact_map)
     {
         // Convert the key list to a string
@@ -1001,7 +1054,7 @@ public:
                 // Just publish the first (smallest) depth so we can see the pairwise nearest distances
                 key_value_list_str << contact.depth;
                 // End entry
-                key_value_list_str << "]" << '\\';
+                key_value_list_str << "]" << '\n';
             }
         }
 
@@ -1068,7 +1121,9 @@ public:
         return out;
     }
 
-    collision_detection::Contact contactToRelativeContact(collision_detection::Contact contact)
+    collision_detection::Contact contactToRelativeContact(
+        collision_detection::Contact contact,
+        const planning_scene::PlanningScene& scene)
     {
         // Returns a copy of contact where:
         // contact.pos is given in the link's reference frame
@@ -1078,8 +1133,7 @@ public:
         // Get transformation matrix from world frame to link frame (or parent link for attached bodies)
         Eigen::Affine3d link_tf = Eigen::Affine3d::Identity();
         {
-            auto locked_scene = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_);
-            const auto& state = locked_scene->getCurrentState();
+            const auto& state = scene.getCurrentState();
             const moveit::core::LinkModel* link_model = state.getLinkModel(contact.body_name_1);
             if (!link_model && isRobotAttached(contact.body_type_1))
             {

@@ -75,3 +75,13 @@ joint_limits:
     max_velocity: 2.0
     has_acceleration_limits: false
     max_acceleration: 0.0
+  finger_width:
+    has_velocity_limits: true
+    max_velocity: 0.127
+    has_acceleration_limits: false
+    max_acceleration: 0.0
+  robotiq_85_left_knuckle_joint:
+    has_velocity_limits: true
+    max_velocity: 2.0
+    has_acceleration_limits: false
+    max_acceleration: 0.0

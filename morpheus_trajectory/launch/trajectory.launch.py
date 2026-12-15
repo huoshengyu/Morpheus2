@@ -22,6 +22,8 @@ import yaml
 
 from ament_index_python.packages import get_package_share_directory
 import launch
+import launch.conditions
+from launch_ros.parameter_descriptions import ParameterValue
 import launch_ros.actions
 
 
@@ -52,6 +54,10 @@ def generate_launch_description():
     yaml_params = _load_trajectory_params()
     ld = launch.LaunchDescription([
         launch.actions.DeclareLaunchArgument(
+            name='namespace',
+            default_value=''
+        ),
+        launch.actions.DeclareLaunchArgument(
             name='trajectory_name',
             default_value=''
         ),
@@ -69,7 +75,7 @@ def generate_launch_description():
         ),
         launch.actions.DeclareLaunchArgument(
             name='mode',
-            default_value='preset'
+            default_value='cartesian'
         ),
         launch.actions.DeclareLaunchArgument(
             name='controller',
@@ -83,14 +89,17 @@ def generate_launch_description():
             package='morpheus_trajectory',
             executable='goal_vibration',
             name='goal_vibration',
+            namespace=launch.substitutions.LaunchConfiguration('namespace'),
             output='screen',
             parameters=[
                 yaml_params,
                 {
-                    'goal/name_vector': launch.substitutions.LaunchConfiguration('goal_name_vector')
+                    'goal/name_vector': ParameterValue(
+                        launch.substitutions.LaunchConfiguration('goal_name_vector'), value_type=str)
                 },
                 {
-                    'goal/trajectory_name': launch.substitutions.LaunchConfiguration('trajectory_name')
+                    'goal/trajectory_name': ParameterValue(
+                        launch.substitutions.LaunchConfiguration('trajectory_name'), value_type=str)
                 }
             ],
             condition=launch.conditions.IfCondition(
@@ -100,26 +109,33 @@ def generate_launch_description():
             package='morpheus_trajectory',
             executable='visualization',
             name='trajectory',
+            namespace=launch.substitutions.LaunchConfiguration('namespace'),
             output='screen',
             parameters=[
                 yaml_params,
                 {
-                    'goal/name_vector': launch.substitutions.LaunchConfiguration('goal_name_vector')
+                    'goal/name_vector': ParameterValue(
+                        launch.substitutions.LaunchConfiguration('goal_name_vector'), value_type=str)
                 },
                 {
-                    'goal/trajectory_name': launch.substitutions.LaunchConfiguration('trajectory_name')
+                    'goal/trajectory_name': ParameterValue(
+                        launch.substitutions.LaunchConfiguration('trajectory_name'), value_type=str)
                 },
                 {
-                    'arm_group': launch.substitutions.LaunchConfiguration('arm_group')
+                    'arm_group': ParameterValue(
+                        launch.substitutions.LaunchConfiguration('arm_group'), value_type=str)
                 },
                 {
-                    'gripper_group': launch.substitutions.LaunchConfiguration('gripper_group')
+                    'gripper_group': ParameterValue(
+                        launch.substitutions.LaunchConfiguration('gripper_group'), value_type=str)
                 },
                 {
-                    'mode': launch.substitutions.LaunchConfiguration('mode')
+                    'mode': ParameterValue(
+                        launch.substitutions.LaunchConfiguration('mode'), value_type=str)
                 },
                 {
-                    'controller': launch.substitutions.LaunchConfiguration('controller')
+                    'controller': ParameterValue(
+                        launch.substitutions.LaunchConfiguration('controller'), value_type=str)
                 }
             ]
         )

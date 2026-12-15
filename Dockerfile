@@ -27,8 +27,8 @@ RUN add-apt-repository universe \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         apt-utils \
-        build-essential bc bzip2 wget gawk flex bison dwarves linux-lowlatency \
-        git pipx udev \
+        build-essential bc bzip2 wget gawk flex bison dwarves \
+        git udev \
         locales lsb-release \
         ros-dev-tools \
         ros-${ROS_DISTRO}-desktop \

@@ -212,3 +212,34 @@ def test_data_recorder_and_session_manager_namespace_resolution():
             dr.destroy_node()
         if sm is not None:
             sm.destroy_node()
+
+
+def test_data_recorder_stops_bag_on_recording_false():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        node = data_recorder_mod.DataRecorder(node_name='test_bag_stop_node')
+        try:
+            node.base_dir = tmpdir
+            node.record_csv = False
+            node.record_bag = True
+            stopped = {'terminated': False, 'waited': False}
+
+            class _FakeBagProc:
+                pid = 999999
+
+                def poll(self):
+                    return None if not stopped['terminated'] else 0
+
+                def terminate(self):
+                    stopped['terminated'] = True
+
+                def wait(self, timeout=None):
+                    stopped['waited'] = True
+                    return 0
+
+            node.bag_process = _FakeBagProc()
+            node.recording_callback(data_recorder_mod.Bool(data=False))
+            assert stopped['terminated']
+            assert stopped['waited']
+            assert node.bag_process is None
+        finally:
+            node.destroy_node()

@@ -161,16 +161,28 @@ def launch_setup(context):
         srdf_xml = robot_desc_sem_override
     else:
         try:
-            srdf_xacro_path = os.path.join(
-                get_package_share_directory('interbotix_xsarm_moveit'),
-                'config',
+            morpheus_srdf = os.path.join(
+                get_package_share_directory('morpheus_description'),
                 'srdf',
+                'scenes',
                 f'{robot_model}.srdf.xacro',
+            )
+            srdf_xacro_path = (
+                morpheus_srdf
+                if os.path.isfile(morpheus_srdf)
+                else os.path.join(
+                    get_package_share_directory('interbotix_xsarm_moveit'),
+                    'config',
+                    'srdf',
+                    f'{robot_model}.srdf.xacro',
+                )
             )
             srdf_xml = subprocess.check_output([
                 'xacro',
                 srdf_xacro_path,
                 f'robot_name:={robot_name}',
+                f'base_link_frame:={LaunchConfiguration("base_link_frame").perform(context)}',
+                f'external_srdf_loc:={LaunchConfiguration("external_srdf_loc").perform(context)}',
             ], text=True)
         except Exception as e:
             print(f'[xsarm_moveit] Failed to expand SRDF xacro for {robot_model}: {e}')
@@ -218,10 +230,25 @@ def launch_setup(context):
         f'config/controllers/{robot_model}_controllers.yaml',
     )
     if isinstance(controllers_config, dict):
-        gripper_ctrl_key = f'/{robot_name}/gripper_controller'
-        if gripper_ctrl_key in controllers_config:
-            controllers_config[gripper_ctrl_key]['action_ns'] = 'gripper_cmd'
-            controllers_config[gripper_ctrl_key]['type'] = 'ParallelGripperCommand'
+        rekeyed = {}
+        for k, v in controllers_config.items():
+            if k == 'controller_names' and isinstance(v, list):
+                rekeyed[k] = [
+                    item.replace(f'{robot_model}/', f'{robot_name}/', 1)
+                    for item in v
+                ]
+            elif isinstance(k, str) and (
+                k.startswith(f'{robot_model}/') or k.startswith(f'/{robot_model}/')
+            ):
+                new_k = k.replace(f'{robot_model}/', f'{robot_name}/', 1)
+                rekeyed[new_k] = v
+            else:
+                rekeyed[k] = v
+        controllers_config = rekeyed
+        for gripper_ctrl_key in (f'{robot_name}/gripper_controller', f'/{robot_name}/gripper_controller'):
+            if gripper_ctrl_key in controllers_config:
+                controllers_config[gripper_ctrl_key]['action_ns'] = 'gripper_cmd'
+                controllers_config[gripper_ctrl_key]['type'] = 'ParallelGripperCommand'
     moveit_controllers = {
         'moveit_simple_controller_manager': controllers_config,
         'moveit_controller_manager': 'moveit_simple_controller_manager/MoveItSimpleControllerManager',
@@ -267,14 +294,6 @@ def launch_setup(context):
             f'/{robot_name}/gripper_controller/gripper_cmd',
         ),
     ]
-
-    # Synchronize on robot description topic publication
-    wait_robot_description = Node(
-        package='ur_robot_driver',
-        executable='wait_for_robot_description',
-        namespace=robot_name,
-        output='screen',
-    )
 
     use_sim_time_bool = use_sim_time.perform(context).lower() == 'true'
     publish_semantic_bool = publish_robot_description_semantic.perform(context).lower() == 'true'
@@ -336,17 +355,9 @@ def launch_setup(context):
         output={'both': 'log'},
     )
 
-    # MoveGroup and RViz are started after robot description is published
-    wait_event_handler = RegisterEventHandler(
-        OnProcessExit(
-            target_action=wait_robot_description,
-            on_exit=[move_group_node, rviz_node],
-        )
-    )
-
     return [
-        wait_robot_description,
-        wait_event_handler,
+        move_group_node,
+        rviz_node,
     ]
 
 

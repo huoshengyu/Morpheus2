@@ -29,6 +29,9 @@ controller_manager:
     speed_scaling_state_broadcaster:
       type: ur_controllers/SpeedScalingStateBroadcaster
 
+    force_torque_sensor_broadcaster:
+      type: force_torque_sensor_broadcaster/ForceTorqueSensorBroadcaster
+
     joint_trajectory_controller:
       type: joint_trajectory_controller/JointTrajectoryController
 
@@ -41,10 +44,29 @@ controller_manager:
     forward_position_controller:
       type: position_controllers/JointGroupPositionController
 
+    cartesian_motion_controller:
+      type: cartesian_motion_controller/CartesianMotionController
+
+    cartesian_force_controller:
+      type: cartesian_force_controller/CartesianForceController
+
     # Cartesian compliance controller
     # https://github.com/fzi-forschungszentrum-informatik/cartesian_controllers/tree/ros2/cartesian_compliance_controller
     cartesian_compliance_controller:
       type: cartesian_compliance_controller/CartesianComplianceController
+
+    robotiq_gripper_controller:
+      type: parallel_gripper_action_controller/GripperActionController
+
+    onrobot_gripper_controller:
+      type: parallel_gripper_action_controller/GripperActionController
+
+
+force_torque_sensor_broadcaster:
+  ros__parameters:
+    sensor_name: tcp_fts_sensor
+    frame_id: tool0
+    topic_name: ft_data
 
 
 speed_scaling_state_broadcaster:
@@ -128,12 +150,60 @@ forward_position_controller:
       - wrist_2_joint
       - wrist_3_joint
 
+cartesian_motion_controller:
+  ros__parameters:
+    end_effector_link: "tool0"
+    robot_base_link: "base_link"
+    joints:
+      - shoulder_pan_joint
+      - shoulder_lift_joint
+      - elbow_joint
+      - wrist_1_joint
+      - wrist_2_joint
+      - wrist_3_joint
+    command_interfaces:
+      - position
+    solver:
+      error_scale: 1.0
+      iterations: 10
+    pd_gains:
+      trans_x: {p: 1.0}
+      trans_y: {p: 1.0}
+      trans_z: {p: 1.0}
+      rot_x: {p: 1.0}
+      rot_y: {p: 1.0}
+      rot_z: {p: 1.0}
+
+cartesian_force_controller:
+  ros__parameters:
+    end_effector_link: "tool0"
+    robot_base_link: "base_link"
+    ft_sensor_ref_link: "tool0"
+    joints:
+      - shoulder_pan_joint
+      - shoulder_lift_joint
+      - elbow_joint
+      - wrist_1_joint
+      - wrist_2_joint
+      - wrist_3_joint
+    command_interfaces:
+      - position
+    solver:
+      error_scale: 0.5
+    pd_gains:
+      trans_x: {p: 0.05}
+      trans_y: {p: 0.05}
+      trans_z: {p: 0.05}
+      rot_x: {p: 1.5}
+      rot_y: {p: 1.5}
+      rot_z: {p: 1.5}
+
 # Cartesian compliance controller
 # https://github.com/fzi-forschungszentrum-informatik/cartesian_controllers/tree/ros2/cartesian_compliance_controller
 cartesian_compliance_controller:
   ros__parameters:
     end_effector_link: "tool0"
-    robot_base_link: "base"
+    robot_base_link: "base_link"
     ft_sensor_ref_link: "tool0"
     compliance_ref_link: "tool0"
     joints:
@@ -168,3 +238,19 @@ cartesian_compliance_controller:
         rot_x: {p: 1.5}
         rot_y: {p: 1.5}
         rot_z: {p: 1.5}
+
+robotiq_gripper_controller:
+  ros__parameters:
+    joint: robotiq_85_left_knuckle_joint
+    state_interfaces: ["position", "velocity"]
+    allow_stalling: true
+    stall_timeout: 0.05
+    goal_tolerance: 0.02
+
+onrobot_gripper_controller:
+  ros__parameters:
+    joint: finger_width
+    state_interfaces: ["position", "velocity"]
+    allow_stalling: true
+    stall_timeout: 0.05
+    goal_tolerance: 0.02

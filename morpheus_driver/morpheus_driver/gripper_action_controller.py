@@ -41,6 +41,7 @@ class GripperActionController(Node):
         super().__init__(node_name)
         
         # State variables
+        self.action_name = action_name
         self.current_position = 0.0
         self.target_position = 0.0
         self.waiting_for_result = False
@@ -74,17 +75,20 @@ class GripperActionController(Node):
         self.declare_parameter('max_effort', 40.0)              # Defined by gripper hardware interface
         
         # Parameters for gripper control
-        self.declare_parameter('action_name', action_name if hasattr(self, 'action_name') else 'gripper_controller/gripper_cmd')
+        self.declare_parameter('action_name', self.action_name)
         self.declare_parameter('gripper_command_topic', 'gripper_command')
         self.declare_parameter('joint_state_topic', 'joint_states')
         self.declare_parameter('gripper_joint', 'gripper_joint')
-        self.action_name = action_name if hasattr(self, 'action_name') else 'gripper_controller/gripper_cmd'
     
     def _wait_for_action_server(self) -> None:
-        """Wait for the action server to be available."""
+        """Wait briefly for the action server to be available at startup."""
         self.get_logger().info(f'Waiting for action server: {self.action_name}')
-        self._action_client.wait_for_server()
-        self.get_logger().info('Gripper action server is ready!')
+        if self._action_client.wait_for_server(timeout_sec=5.0):
+            self.get_logger().info('Gripper action server is ready!')
+        else:
+            self.get_logger().warn(
+                f'Action server {self.action_name} not yet ready after 5.0s; will wait on demand.'
+            )
     
     def move_to_position(self, position, velocity=None, effort=None, velocity_factor=1.0, effort_factor=1.0, wait_for_result=False):
         """
@@ -163,7 +167,10 @@ class GripperActionController(Node):
         if wait_for_result:
             self.waiting_for_result = True
             
-        self._action_client.wait_for_server()
+        if not self._action_client.wait_for_server(timeout_sec=0.5):
+            self.get_logger().warn(f'Action server {self.action_name} unavailable; dropping goal')
+            self.waiting_for_result = False
+            return None
         self._send_goal_future = self._action_client.send_goal_async(
             goal,
             feedback_callback=self._feedback_callback
@@ -225,12 +232,10 @@ class GripperActionController(Node):
         Uses a piecewise linear ramp inspired by flight joysticks:
          Van Baelen et al. (2021). Flying by Feeling: Communicating Flight Envelope Protection through Haptic Feedback. International Journal of Human-Computer Interaction, 37(7), 655-665. https://doi.org/10.1080/10447318.2021.1890489
         """
-        # TODO: Tune dynamic velocity scaling on real gripper hardware before enabling ramp:
-        # max_velocity = self.get_parameter('max_velocity').value
-        # ramp = self._calculate_ramp(displacement_factor)
-        # velocity = -np.sign(displacement_factor) * max_velocity * ramp * velocity_factor
-        # return float(np.abs(np.clip(velocity, -max_velocity, max_velocity)))
-        return 0.15
+        max_velocity = float(self.get_parameter('max_velocity').value)
+        ramp = self._calculate_ramp(displacement_factor)
+        velocity = max_velocity * ramp * abs(float(velocity_factor))
+        return float(np.clip(velocity, 0.01 * max_velocity, max_velocity))
 
     def _calculate_effort(self, displacement_factor, effort_factor):
         """
@@ -238,14 +243,12 @@ class GripperActionController(Node):
         - Lower effort when opening (safety)
         - Higher effort when closing (gripping)
         """
-        # TODO: Tune dynamic effort scaling on real gripper hardware before enabling ramp:
-        # max_effort = self.get_parameter('max_effort').value
-        # ramp = self._calculate_ramp(displacement_factor)
-        # if displacement_factor < 0:
-        #     ramp = ramp * 0.5  # Reduce effort when opening for safety
-        # effort = -np.sign(displacement_factor) * max_effort * ramp * effort_factor
-        # return float(np.abs(np.clip(effort, -max_effort, max_effort)))
-        return 10.0
+        max_effort = float(self.get_parameter('max_effort').value)
+        ramp = self._calculate_ramp(displacement_factor)
+        if displacement_factor < 0:
+            ramp = ramp * 0.5  # Reduce effort when opening for safety
+        effort = max_effort * ramp * abs(float(effort_factor))
+        return float(np.clip(effort, 0.1 * max_effort, max_effort))
     
     def _calculate_ramp(self, displacement_factor):
         """

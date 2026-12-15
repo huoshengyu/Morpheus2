@@ -21,8 +21,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
     <!-- Parameters -->
     <xacro:arg name="name" default="ur"/>
+    <xacro:arg name="prefix" default=""/>
 
     <xacro:include filename="$(find morpheus_description)/srdf/macros/ur_onrobot_macro.srdf.xacro"/>
-    <xacro:ur_onrobot_srdf/>
+    <xacro:ur_onrobot_srdf prefix="$(arg prefix)"/>
 
 </robot>

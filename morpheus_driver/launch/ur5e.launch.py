@@ -41,7 +41,7 @@ def generate_launch_description():
     declared_arguments.append(
         DeclareLaunchArgument(
             "robot_ip",
-            default_value="0.0.0.0",
+            default_value="192.168.1.102",
             description="IP address by which the robot can be reached.",
         )
     )
@@ -83,6 +83,14 @@ def generate_launch_description():
         )
     )
 
+    declared_arguments.append(
+        DeclareLaunchArgument("ee_type", default_value="", choices=["", "robotiq", "onrobot"])
+    )
+    declared_arguments.append(DeclareLaunchArgument("robot_name", default_value="ur5e"))
+    declared_arguments.append(DeclareLaunchArgument("tf_prefix", default_value=""))
+    declared_arguments.append(DeclareLaunchArgument("launch_rviz", default_value="true"))
+    declared_arguments.append(DeclareLaunchArgument("use_sim_time", default_value="false"))
+
     # Initialize Arguments
     robot_ip = LaunchConfiguration("robot_ip")
     use_mock_hardware = LaunchConfiguration("use_mock_hardware")
@@ -95,6 +103,11 @@ def generate_launch_description():
         launch_arguments={
             "ur_type": "ur5e",
             "robot_ip": robot_ip,
+            "ee_type": LaunchConfiguration("ee_type"),
+            "robot_name": LaunchConfiguration("robot_name"),
+            "tf_prefix": LaunchConfiguration("tf_prefix"),
+            "launch_rviz": LaunchConfiguration("launch_rviz"),
+            "use_sim_time": LaunchConfiguration("use_sim_time"),
             "use_mock_hardware": use_mock_hardware,
             "mock_sensor_commands": mock_sensor_commands,
             "initial_joint_controller": initial_joint_controller,

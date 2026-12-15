@@ -48,6 +48,7 @@ find_package(rclcpp_lifecycle REQUIRED)
 find_package(tf2_eigen REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(geometric_shapes REQUIRED)
+find_package(ament_index_cpp REQUIRED)
 
 include_directories(include)
 
@@ -59,6 +60,9 @@ ament_target_dependencies(spawner_node
   rclcpp
   std_msgs
   tf2_eigen
+  tf2_geometry_msgs
+  geometric_shapes
+  ament_index_cpp
   moveit_ros_planning_interface
   moveit_ros_planning
   morpheus_msgs
@@ -76,6 +80,9 @@ ament_target_dependencies(test_spawner
   rclcpp
   std_msgs
   tf2_eigen
+  tf2_geometry_msgs
+  geometric_shapes
+  ament_index_cpp
   moveit_ros_planning_interface
   moveit_ros_planning
   morpheus_msgs

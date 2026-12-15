@@ -1,3 +1,4 @@
+ipykernel
 modern_robotics
 numpy>=1.24,<2.0
 numpy-quaternion

@@ -106,6 +106,7 @@ class TrajectoryNode : public rclcpp::Node
         std::map<std::string, int> cntlr_;                           // Holds the controller button mappings
         bool segment_swapped_{false};
         bool initialized_{false};
+        int init_retry_ticks_{0};
         rclcpp::TimerBase::SharedPtr timer_;
 
         explicit TrajectoryNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions()) 
@@ -157,29 +158,44 @@ class TrajectoryNode : public rclcpp::Node
 
         std::shared_ptr<rclcpp::Node> initialize()
         {
+            if (initialized_)
+            {
+                return shared_from_this();
+            }
+            if (!timer_)
+            {
+                using namespace std::chrono_literals;
+                timer_ = this->create_wall_timer(100ms, std::bind(&TrajectoryNode::timerCallback, this));
+            }
             // Instantiate PlanningSceneMonitor so existing PlanningScene can be found
-            planning_scene_monitor_ = std::make_shared<planning_scene_monitor::PlanningSceneMonitor>(shared_from_this(), ROBOT_DESCRIPTION);
-            planning_scene_monitor_->providePlanningSceneService();
+            if (!planning_scene_monitor_)
+            {
+                planning_scene_monitor_ = std::make_shared<planning_scene_monitor::PlanningSceneMonitor>(
+                    shared_from_this(), ROBOT_DESCRIPTION);
+            }
 
             if (!planning_scene_monitor_->getRobotModel())
             {
-                RCLCPP_ERROR(this->get_logger(),
-                    "Robot model not loaded in PlanningSceneMonitor. Ensure robot_description is available.");
+                RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                    "Robot model not yet loaded in PlanningSceneMonitor; retrying.");
                 return shared_from_this();
             }
 
-            // Instantiate a move group interface so a trajectory can be generated
-            move_group_interface_ = std::make_shared<moveit::planning_interface::MoveGroupInterface>(shared_from_this(), arm_group_);
-
-            // Ensure the PlanningSceneMonitor is ready
+            // Start the PlanningSceneMonitor monitors before querying/copying state
+            planning_scene_monitor_->startSceneMonitor("monitored_planning_scene");
+            planning_scene_monitor_->startWorldGeometryMonitor();
+            planning_scene_monitor_->startStateMonitor("joint_states");
             if (planning_scene_monitor_->requestPlanningSceneState("get_planning_scene"))
             {
                 RCLCPP_INFO(this->get_logger(), "Planning Scene Monitor is active and ready.");
             }
             else
             {
-                RCLCPP_ERROR(this->get_logger(), "Failed to set up Planning Scene Monitor.");
+                RCLCPP_WARN(this->get_logger(), "Failed to fetch initial planning scene state; using current state.");
             }
+
+            // Instantiate a move group interface so a trajectory can be generated
+            move_group_interface_ = std::make_shared<moveit::planning_interface::MoveGroupInterface>(shared_from_this(), arm_group_);
 
             try
             {
@@ -200,11 +216,6 @@ class TrajectoryNode : public rclcpp::Node
             {
                 RCLCPP_ERROR(this->get_logger(), "Failed to configure PlanningScene: %s", e.what());
             }
-
-            // Start the PlanningSceneMonitor
-            planning_scene_monitor_->startSceneMonitor("monitored_planning_scene");
-            planning_scene_monitor_->startWorldGeometryMonitor();
-            planning_scene_monitor_->startStateMonitor("joint_states");
 
             // Get robot model from the current planning scene
             const moveit::core::RobotModelConstPtr robot_model = planning_scene_monitor_->getRobotModel();
@@ -315,9 +326,14 @@ class TrajectoryNode : public rclcpp::Node
             if (constraint_vector_.empty())
             {
                 moveit_msgs::msg::OrientationConstraint constraint;
-                constraint.link_name = move_group_interface_->getEndEffectorLink();
+                std::string ee_link = move_group_interface_->getEndEffectorLink();
+                if (ee_link.empty())
+                {
+                    ee_link = "tool0";
+                }
+                constraint.link_name = ee_link;
                 constraint.header.frame_id = "world";
-                constraint.orientation.w = -0.5;
+                constraint.orientation.w = 1.0;
                 constraint.absolute_x_axis_tolerance = 0.1;
                 constraint.absolute_y_axis_tolerance = 0.1;
                 constraint.absolute_z_axis_tolerance = 0.1;
@@ -379,7 +395,12 @@ class TrajectoryNode : public rclcpp::Node
                 for (std::size_t i = 0; i < target_vector_.size(); i++)
                 {
                     move_group_interface_->setPlanningTime(60);
-                    move_group_interface_->setPoseTarget(target_vector_[i], move_group_interface_->getEndEffectorLink());
+                    std::string ee_link = move_group_interface_->getEndEffectorLink();
+                    if (ee_link.empty())
+                    {
+                        ee_link = "tool0";
+                    }
+                    move_group_interface_->setPoseTarget(target_vector_[i], ee_link);
                     move_group_interface_->setStartState(next_start_state);
                     move_group_interface_->setMaxVelocityScalingFactor(velocity_vector_[std::min(i, velocity_vector_.size() - 1)]);
 
@@ -440,23 +461,29 @@ class TrajectoryNode : public rclcpp::Node
                     "gello/joint_states", 10, std::bind(&TrajectoryNode::gelloCallback, this, std::placeholders::_1));
             }
 
-            using namespace std::chrono_literals;
             initialized_ = true;
-            timer_ = this->create_wall_timer(100ms, std::bind(&TrajectoryNode::timerCallback, this));
             return shared_from_this();
         }
 
         void timerCallback()
         {
-            if (!initialized_ || !move_group_interface_ || trajectory_vector_.empty())
+            if (!initialized_)
+            {
+                if ((++init_retry_ticks_ % 10) == 0)
+                {
+                    initialize();
+                }
+                return;
+            }
+            if (!move_group_interface_ || trajectory_vector_.empty())
             {
                 return;
             }
 
-            const std::string ee_link = move_group_interface_->getEndEffectorLink();
+            std::string ee_link = move_group_interface_->getEndEffectorLink();
             if (ee_link.empty())
             {
-                return;
+                ee_link = "tool0";
             }
 
             auto current_state = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getCurrentState();
@@ -841,14 +868,10 @@ class TrajectoryNode : public rclcpp::Node
             std::map<std::string, unsigned> ns_counts;
 
             // Loop over transform_deque to visualize each segment on the trajectory
-            for (std::size_t i = 0; i < transform_deque.size(); i++)
+            for (std::size_t i = 1; i < transform_deque.size(); i++)
             {
-                // Use loop to walk through the deque, visualizing every consecutive segment AB
-                Eigen::Affine3d transform_A = transform_deque[i];
-                if (i > 0)
-                {
-                    transform_A = transform_deque[i-1];
-                }
+                // Visualize consecutive segments (i - 1 -> i), skipping i=0 zero-length arrow
+                Eigen::Affine3d transform_A = transform_deque[i - 1];
                 Eigen::Vector3d translation_A = transform_A.translation();
                 geometry_msgs::msg::Point point_A;
                 point_A.x = translation_A[0];
@@ -901,7 +924,12 @@ class TrajectoryNode : public rclcpp::Node
             tcp_color.a = 0.5;
 
             // Add a marker for the tcp -> nearest transform
-            Eigen::Vector3d tcp_translation = robot_state.getGlobalLinkTransform(move_group_interface_->getEndEffectorLink()).translation();
+            std::string ee_link = move_group_interface_->getEndEffectorLink();
+            if (ee_link.empty())
+            {
+                ee_link = "tool0";
+            }
+            Eigen::Vector3d tcp_translation = robot_state.getGlobalLinkTransform(ee_link).translation();
             Eigen::Vector3d nearest_translation = nearest_.translation();
             geometry_msgs::msg::Point tcp_point;
             tcp_point.x = tcp_translation[0];
