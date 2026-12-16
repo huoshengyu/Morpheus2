@@ -170,6 +170,41 @@ def launch_setup(context):
 
     moveit_config = moveit_config_builder.to_moveit_configs()
 
+    # MoveItConfigsBuilder only scans config/ (not config/<cfg_dir>/), so load
+    # planning pipelines explicitly when stored under config/<cfg_dir>/.
+    pipeline_names = []
+    planning_pipelines_override = {}
+    for pname in ("ompl", "chomp", "pilz_industrial_motion_planner"):
+        pdata = load_yaml("morpheus_moveit", f"config/{cfg_dir}/{pname}_planning.yaml")
+        if isinstance(pdata, dict):
+            pipeline_names.append(pname)
+            if pname == "ompl" and "planner_configs" not in pdata:
+                try:
+                    import moveit_configs_utils
+                    ompl_defaults = Path(moveit_configs_utils.__file__).parent / "default_configs" / "ompl_defaults.yaml"
+                    if ompl_defaults.is_file():
+                        with open(ompl_defaults, "r") as f:
+                            pdata.update(yaml.safe_load(f) or {})
+                except Exception:
+                    pass
+            planning_pipelines_override[pname] = pdata
+    if pipeline_names:
+        planning_pipelines_override["planning_pipelines"] = pipeline_names
+        planning_pipelines_override["default_planning_pipeline"] = (
+            "ompl" if "ompl" in pipeline_names else pipeline_names[0]
+        )
+
+    joint_limits_override = {}
+    if tf_prefix_str and isinstance(moveit_config.joint_limits, dict):
+        planning_dict = dict(moveit_config.joint_limits.get("robot_description_planning", {}))
+        orig_limits = planning_dict.get("joint_limits", {})
+        if isinstance(orig_limits, dict):
+            planning_dict["joint_limits"] = {
+                (k if k.startswith(tf_prefix_str) else f"{tf_prefix_str}{k}"): v
+                for k, v in orig_limits.items()
+            }
+            joint_limits_override = {"robot_description_planning": planning_dict}
+
     controllers_yaml = load_yaml("morpheus_moveit", f"config/{cfg_dir}/moveit_controllers.yaml") or {}
     mgr_cfg = dict(controllers_yaml.get("moveit_simple_controller_manager", {}))
     ctrl_names = list(mgr_cfg.get("controller_names", ["scaled_joint_trajectory_controller", "joint_trajectory_controller"]))
@@ -227,6 +262,8 @@ def launch_setup(context):
         output="screen",
         parameters=[
             moveit_config.to_dict(),
+            planning_pipelines_override,
+            joint_limits_override,
             dynamic_controller_override,
             warehouse_ros_config,
             {
@@ -241,8 +278,13 @@ def launch_setup(context):
     if servo_yaml is None:
         servo_yaml = load_yaml("ur_moveit_config", "config/ur_servo.yaml")
     if isinstance(servo_yaml, dict):
-        servo_yaml["move_group_name"] = "arm" if ee_type.perform(context) else "ur_manipulator"
+        servo_yaml = dict(servo_yaml)
+        servo_yaml["move_group_name"] = "arm" if ee_str else "ur_manipulator"
         servo_yaml["use_gazebo"] = use_sim_time.perform(context).lower() == "true"
+        servo_yaml["planning_frame"] = f"{tf_prefix_str}base_link"
+        ee_link = f"{tf_prefix_str}gripper_tcp" if ee_str == "onrobot" else f"{tf_prefix_str}tool0"
+        servo_yaml["ee_frame"] = ee_link
+        servo_yaml["robot_link_command_frame"] = ee_link
     servo_params = {"moveit_servo": servo_yaml}
     servo_node = Node(
         namespace=node_ns,
@@ -250,6 +292,8 @@ def launch_setup(context):
         executable="servo_node",
         parameters=[
             moveit_config.to_dict(),
+            planning_pipelines_override,
+            joint_limits_override,
             servo_params,
             {
                 "use_sim_time": use_sim_time.perform(context).lower() == "true",
@@ -273,8 +317,8 @@ def launch_setup(context):
             moveit_config.robot_description,
             moveit_config.robot_description_semantic,
             moveit_config.robot_description_kinematics,
-            moveit_config.planning_pipelines,
-            moveit_config.joint_limits,
+            planning_pipelines_override or moveit_config.planning_pipelines,
+            joint_limits_override or moveit_config.joint_limits,
             warehouse_ros_config,
             {
                 "use_sim_time": use_sim_time.perform(context).lower() == "true",

@@ -71,6 +71,9 @@ def launch_setup(context):
     gazebo_gui = LaunchConfiguration('gazebo_gui')
     world_file = LaunchConfiguration('world_file')
     controllers_file = LaunchConfiguration('controllers_file')
+    initial_joint_controller_str = (
+        LaunchConfiguration('initial_joint_controller').perform(context).strip()
+    )
     namespace_str = LaunchConfiguration('namespace').perform(context).strip('/')
     cm_name = f'/{namespace_str}/controller_manager' if namespace_str else '/controller_manager'
     node_ns = namespace_str if namespace_str else None
@@ -219,10 +222,26 @@ def launch_setup(context):
         arguments=['joint_state_broadcaster', '--controller-manager', cm_name],
     )
 
+    arm_controllers = [
+        'joint_trajectory_controller',
+        'forward_position_controller',
+        'cartesian_motion_controller',
+        'cartesian_force_controller',
+        'cartesian_compliance_controller',
+    ]
+    active_arm_controller = initial_joint_controller_str or 'joint_trajectory_controller'
+    inactive_arm_controllers = [c for c in arm_controllers if c != active_arm_controller]
+
     arm_controller_spawner = Node(
         package='controller_manager',
         executable='spawner',
-        arguments=['joint_trajectory_controller', '-c', cm_name],
+        arguments=[active_arm_controller, '-c', cm_name],
+    )
+
+    inactive_arm_controllers_spawner = Node(
+        package='controller_manager',
+        executable='spawner',
+        arguments=['--inactive', *inactive_arm_controllers, '-c', cm_name],
     )
 
     ros_gz_spawn = Node(
@@ -267,6 +286,7 @@ def launch_setup(context):
         ros_gz_sim_bridge,
         joint_state_broadcaster_spawner,
         arm_controller_spawner,
+        inactive_arm_controllers_spawner,
     ]
     ee_type_str = ee_type.perform(context)
     if ee_type_str == 'robotiq':
@@ -610,6 +630,13 @@ def generate_launch_description():
                 [FindPackageShare('morpheus_sim'), 'config', 'ur', 'ur5e', 'ur_controllers.yaml']
             ),
             description='Absolute path to YAML file with the controllers configuration.',
+        )
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument(
+            'initial_joint_controller',
+            default_value='joint_trajectory_controller',
+            description='Initial active arm controller spawned in Gazebo.',
         )
     )
 

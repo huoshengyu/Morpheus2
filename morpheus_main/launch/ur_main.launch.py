@@ -71,6 +71,9 @@ def launch_setup(context):
     gripper_group = "gripper"
     robot_name = LaunchConfiguration("robot_name")
     tf_prefix = LaunchConfiguration("tf_prefix")
+    tf_prefix_str = tf_prefix.perform(context)
+    if frame_id == "base_link" and tf_prefix_str:
+        frame_id = f"{tf_prefix_str}base_link"
     initial_joint_controller = (
         "forward_position_controller"
         if controller in ["leader_follower", "factr"]
@@ -270,6 +273,12 @@ def launch_setup(context):
 
     # 5. Haptic Feedback (if requested)
     if collision_haptics:
+        haptics_proto_str = haptics_protocol.perform(context).strip().lower()
+        haptics_contact_topic = (
+            "collision/relative/contact"
+            if haptics_proto_str in ("band", "vibro_band")
+            else "collision/yaw/contact"
+        )
         haptics_node = IncludeLaunchDescription(
             launch_description_source=PythonLaunchDescriptionSource(
                 PathJoinSubstitution(
@@ -281,7 +290,7 @@ def launch_setup(context):
                 "arm_type": ur_type,
                 "protocol": haptics_protocol,
                 "silent_on_axial": silent_on_axial,
-                "contact_topic": "collision/yaw/contact",
+                "contact_topic": haptics_contact_topic,
                 "joint_state_topic": "joint_states",
             }.items(),
         )
@@ -291,7 +300,7 @@ def launch_setup(context):
     if control_nodes:
         nodes_to_start.append(
             GroupAction([
-                PushRosNamespace(ur_type),
+                PushRosNamespace(robot_name),
                 *control_nodes,
             ])
         )
@@ -305,7 +314,7 @@ def launch_setup(context):
                 )
             ),
             launch_arguments={
-                "namespace": ur_type,
+                "namespace": robot_name,
                 "recorded_topics": "['joint_states', 'joy', 'collision/torques', 'ee_pose']",
             }.items(),
         )

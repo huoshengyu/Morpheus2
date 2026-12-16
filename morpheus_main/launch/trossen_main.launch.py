@@ -263,6 +263,12 @@ def launch_setup(context):
 
     # 5. Haptic Feedback (if requested)
     if collision_haptics:
+        haptics_proto_str = haptics_protocol.perform(context).strip().lower()
+        haptics_contact_topic = (
+            'collision/relative/contact'
+            if haptics_proto_str in ('band', 'vibro_band')
+            else 'collision/yaw/contact'
+        )
         haptics_node = IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 PathJoinSubstitution([
@@ -277,7 +283,7 @@ def launch_setup(context):
                 'arm_type': robot_model,
                 'protocol': haptics_protocol,
                 'silent_on_axial': silent_on_axial,
-                'contact_topic': 'collision/yaw/contact',
+                'contact_topic': haptics_contact_topic,
                 'joint_state_topic': 'joint_states',
             }.items(),
         )
