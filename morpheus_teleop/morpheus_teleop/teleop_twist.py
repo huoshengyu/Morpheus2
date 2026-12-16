@@ -159,12 +159,8 @@ class TeleopTwist(TeleopBase):
             # If waiting on an action to complete, do nothing
             if self._waiting:
                 return
-            now = self.get_clock().now()
-            if self._last_update_time is not None:
-                elapsed = (now - self._last_update_time).nanoseconds / 1e9
-                if 0.002 <= elapsed <= 0.1:
-                    self.dt = elapsed
-            self._last_update_time = now
+            # Keep constant scaling step (self.dt) matching pose/wrench comment above
+            # instead of scaling dynamically with joy callback interval.
             # Get the latest transform from the end effector to the base frame
             tf = self.get_transform(
                 target_frame=self.frame_id,

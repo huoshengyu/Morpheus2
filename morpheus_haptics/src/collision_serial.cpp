@@ -60,6 +60,7 @@ public:
 
     rclcpp::TimerBase::SharedPtr watchdog_timer_;
     std::chrono::steady_clock::time_point last_contact_steady_{std::chrono::steady_clock::now()};
+    std::mutex io_mutex_;
     bool is_active_{false};
 
     // Trossen VX300s sleep posture definition (aligned with vx300s.srdf.xacro Sleep pose)
@@ -165,6 +166,7 @@ public:
 
     ~SerialCollisionSender() override
     {
+        std::lock_guard<std::mutex> lock(io_mutex_);
         if (is_active_ && !mock_mode_ && serial_port_ >= 0)
         {
             const std::string stop_msg = isBandProtocol() ? "<M:0>\n" : "0\n";
@@ -250,14 +252,20 @@ private:
         }
 
         // Toggle DTR to reset Arduino and allow bootloader to settle
-        int flags;
-        ioctl(serial_port_, TIOCMGET, &flags);
-        flags &= ~TIOCM_DTR;
-        ioctl(serial_port_, TIOCMSET, &flags);
-        usleep(100000);
-        flags |= TIOCM_DTR;
-        ioctl(serial_port_, TIOCMSET, &flags);
-        usleep(1500000);
+        int flags = 0;
+        if (ioctl(serial_port_, TIOCMGET, &flags) == 0)
+        {
+            flags &= ~TIOCM_DTR;
+            ioctl(serial_port_, TIOCMSET, &flags);
+            usleep(100000);
+            flags |= TIOCM_DTR;
+            ioctl(serial_port_, TIOCMSET, &flags);
+            usleep(1500000);
+        }
+        else
+        {
+            RCLCPP_WARN(this->get_logger(), "ioctl(TIOCMGET) failed (%s); skipping DTR reset", strerror(errno));
+        }
 
         tcflush(serial_port_, TCIFLUSH);
         RCLCPP_INFO(this->get_logger(), "Serial port %s opened successfully at %d baud", port_name_.c_str(), baud_rate_);
@@ -304,13 +312,12 @@ private:
         return total_written == payload.size();
     }
 
-    void sendStopCommand()
+    void sendStopCommandLocked()
     {
         if (!is_active_)
         {
             return;
         }
-        is_active_ = false;
 
         std::string stop_msg = isBandProtocol() ? "<M:0>\n" : "0\n";
 
@@ -319,7 +326,8 @@ private:
             if (!writeSerialBytes(stop_msg))
             {
                 RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
-                                     "Failed to write stop command to serial port");
+                                     "Failed to write stop command to serial port; keeping active for retry");
+                return;
             }
         }
         else
@@ -328,14 +336,16 @@ private:
                                  "[MOCK HAPTICS] Stop command sent: %s",
                                  stop_msg.substr(0, stop_msg.size() - 1).c_str());
         }
+        is_active_ = false;
     }
 
     void watchdogCheck()
     {
+        std::lock_guard<std::mutex> lock(io_mutex_);
         const auto elapsed = std::chrono::steady_clock::now() - last_contact_steady_;
         if (is_active_ && elapsed > std::chrono::milliseconds(150))
         {
-            sendStopCommand();
+            sendStopCommandLocked();
         }
     }
 
@@ -470,9 +480,10 @@ private:
     {
         if (isInSleepState())
         {
+            std::lock_guard<std::mutex> lock(io_mutex_);
             if (is_active_)
             {
-                sendStopCommand();
+                sendStopCommandLocked();
             }
             RCLCPP_DEBUG_THROTTLE(this->get_logger(), *this->get_clock(), 5000, "Robot in sleep pose: suppressing haptic feedback");
             return;
@@ -491,7 +502,8 @@ private:
                     group_char, msg.depth, msg.normal.x, msg.normal.y, msg.normal.z, band_cfg_);
                 if (!cmd.active)
                 {
-                    sendStopCommand();
+                    std::lock_guard<std::mutex> lock(io_mutex_);
+                    sendStopCommandLocked();
                     return;
                 }
                 full_msg = morpheus_haptics::formatBandSerialMessage(cmd);
@@ -507,6 +519,7 @@ private:
                 full_msg = makeSleeveSerialMessage(send_char, distancex, distancey, distancez);
             }
 
+            std::lock_guard<std::mutex> lock(io_mutex_);
             last_contact_steady_ = std::chrono::steady_clock::now();
             is_active_ = true;
 
@@ -514,8 +527,9 @@ private:
             {
                 if (!writeSerialBytes(full_msg))
                 {
+                    const int saved_errno = errno;
                     RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
-                                         "Serial write incomplete or failed (%s)", strerror(errno));
+                                         "Serial write incomplete or failed (%s)", strerror(saved_errno));
                 }
             }
             else
@@ -528,7 +542,8 @@ private:
         }
         else
         {
-            sendStopCommand();
+            std::lock_guard<std::mutex> lock(io_mutex_);
+            sendStopCommandLocked();
         }
     }
 };

@@ -49,9 +49,10 @@ class SessionManager(Node):
         self.basename_pub = self.create_publisher(String, basename_topic, 10)
         self.recording_pub = self.create_publisher(Bool, recording_topic, 10)
 
-        # Periodic status publication (1 Hz)
+        # Periodic status publication (1 Hz for basename; auto_start published once)
         self.timer = self.create_timer(1.0, self.publish_status)
         self.timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        self._initial_recording_sent = False
 
         self.get_logger().info(
             f"SessionManager initialized: ID={self.subject_id}, Date={self.timestamp}, Task={self.task_name}, Trial={self.trial}"
@@ -67,9 +68,11 @@ class SessionManager(Node):
         basename_msg.data = self.get_basename()
         self.basename_pub.publish(basename_msg)
 
-        rec_msg = Bool()
-        rec_msg.data = self.auto_start
-        self.recording_pub.publish(rec_msg)
+        if not self._initial_recording_sent:
+            rec_msg = Bool()
+            rec_msg.data = self.auto_start
+            self.recording_pub.publish(rec_msg)
+            self._initial_recording_sent = True
 
 
 def main(args=None):

@@ -93,6 +93,7 @@ class KeyToJoy(Node):
         self.joy.axes = list(self._default_axes)
         self.joy.buttons = list(self._default_buttons)
         self._joy_lock = Lock()
+        self._held_keys = set()
         self._exit_requested = False
 
         # Create keyboard listener object
@@ -119,6 +120,7 @@ class KeyToJoy(Node):
         if isinstance(key, keyboard.KeyCode) and key.char in self.keybinds.keys():
             k = key.char
             with self._joy_lock:
+                self._held_keys.add(k)
                 if self.keybinds[k][0] == 0:
                     self.joy.buttons[self.keybinds[k][1]] = int(self.keybinds[k][2])
                 elif self.keybinds[k][0] == 1:
@@ -129,17 +131,34 @@ class KeyToJoy(Node):
                 self.listener.stop()
 
     def on_release(self, key):
-        # If key in binds, reset to default value (only takes one key at a time)
+        # If key in binds, reset to default value (preserving opposing held key on shared axis)
         # Note that instance is checked first to avoid requesting nonexistent attributes
         if isinstance(key, keyboard.KeyCode) and key.char in self.keybinds.keys():
             k = key.char
             with self._joy_lock:
-                if self.keybinds[k][0] == 0:
-                    idx = self.keybinds[k][1]
-                    self.joy.buttons[idx] = int(self._default_buttons[idx])
-                elif self.keybinds[k][0] == 1:
-                    idx = self.keybinds[k][1]
-                    self.joy.axes[idx] = float(self._default_axes[idx])
+                self._held_keys.discard(k)
+                kind, idx, _ = self.keybinds[k]
+                other = next(
+                    (
+                        hk for hk in self._held_keys
+                        if self.keybinds[hk][0] == kind and self.keybinds[hk][1] == idx
+                    ),
+                    None,
+                )
+                if kind == 0:
+                    val = (
+                        int(self.keybinds[other][2])
+                        if other is not None
+                        else int(self._default_buttons[idx])
+                    )
+                    self.joy.buttons[idx] = val
+                elif kind == 1:
+                    val = (
+                        float(self.keybinds[other][2])
+                        if other is not None
+                        else float(self._default_axes[idx])
+                    )
+                    self.joy.axes[idx] = val
 
     def publish(self):
         with self._joy_lock:
@@ -165,7 +184,8 @@ def main(args=None):
         pass
     finally:
         if key_to_joy is not None:
-            key_to_joy.listener.stop()
+            if key_to_joy.listener is not None:
+                key_to_joy.listener.stop()
             key_to_joy.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()

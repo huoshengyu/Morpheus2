@@ -227,7 +227,8 @@ class DataRecorder(Node):
                 self.get_logger().warn(f"Failed to subscribe to '{clean_topic}': {e}")
 
     def _generic_callback(self, topic: str, msg):
-        self.data_cache[topic] = msg
+        with self.lock:
+            self.data_cache[topic] = msg
 
     def init_csv_file(self):
         # If record_all_topics is enabled, refresh discovered topics before opening file
@@ -381,12 +382,23 @@ class DataRecorder(Node):
             self.current_basename = new_name
             self.resolved_basename = None
             self._resolved_for = None
-            self.init_csv_file()
+            if self.is_recording:
+                self.init_csv_file()
 
     def recording_callback(self, msg: Bool):
+        was_recording = self.is_recording
         self.is_recording = msg.data
         if not self.is_recording and self.bag_process is not None:
             self._stop_bag_recording()
+        elif self.is_recording and not was_recording:
+            # Force a fresh incremented trial name on resume to avoid rosbag2 dir collision
+            self.resolved_basename = None
+            self._resolved_for = None
+            with self.lock:
+                if self.csv_file:
+                    self.csv_file.close()
+                    self.csv_file = None
+                    self.csv_writer = None
 
     def _format_msg_for_csv(self, msg) -> str:
         if msg is None:
@@ -454,8 +466,8 @@ class DataRecorder(Node):
         # Formatted data for each configured topic
         with self.lock:
             topics_snapshot = list(self.recorded_topics)
-        for topic in topics_snapshot:
-            msg = self.data_cache.get(topic)
+            cache_snapshot = [self.data_cache.get(topic) for topic in topics_snapshot]
+        for msg in cache_snapshot:
             row.append(self._format_msg_for_csv(msg))
 
         with self.lock:

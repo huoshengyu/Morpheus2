@@ -122,7 +122,6 @@ public:
 
     std::shared_ptr<rclcpp::Node> initialize()
     {
-        std::lock_guard<std::mutex> lock(mgi_init_mutex_);
         ensure_move_group_interface();
         return shared_from_this();
     }
@@ -130,6 +129,7 @@ public:
 private:
     std::mutex mgi_init_mutex_;
     std::thread execute_thread_;
+    bool activated_trajectory_controller_{false};
 
     bool ensure_move_group_interface()
     {
@@ -290,18 +290,40 @@ private:
         auto conflicting_controllers_list = get_conflicting_controllers(controllers_list, trajectory_controller_);
         conflicting_controllers_ = get_controller_names(conflicting_controllers_list);
         std::vector<std::string> activate_controllers;
+        activated_trajectory_controller_ = false;
         if (target_ctrl.state != "active")
         {
             activate_controllers.push_back(trajectory_controller_);
+            activated_trajectory_controller_ = true;
         }
-        return switch_controller(activate_controllers, conflicting_controllers_);
+        if (activate_controllers.empty() && conflicting_controllers_.empty())
+        {
+            return true;
+        }
+        if (!switch_controller(activate_controllers, conflicting_controllers_))
+        {
+            activated_trajectory_controller_ = false;
+            return false;
+        }
+        return true;
     }
 
     // Swap from trajectory controller, reactivating previously active controllers
     bool from_trajectory_controller()
     {
-        std::vector<std::string> trajectory_controllers = {trajectory_controller_};
-        return switch_controller(conflicting_controllers_, trajectory_controllers);
+        if (!activated_trajectory_controller_ && conflicting_controllers_.empty())
+        {
+            return true;
+        }
+        std::vector<std::string> deactivate_controllers;
+        if (activated_trajectory_controller_)
+        {
+            deactivate_controllers.push_back(trajectory_controller_);
+        }
+        const bool ok = switch_controller(conflicting_controllers_, deactivate_controllers);
+        activated_trajectory_controller_ = false;
+        conflicting_controllers_.clear();
+        return ok;
     }
 
     // Declare functions needed for the action server
@@ -423,7 +445,12 @@ private:
         }
 
         // Swap back from trajectory controller
-        from_trajectory_controller();
+        if (!from_trajectory_controller())
+        {
+            RCLCPP_WARN(
+                this->get_logger(),
+                "Failed to restore previous controller state after trajectory execution");
+        }
 
         // Publish feedback
         goal_handle->publish_feedback(feedback);

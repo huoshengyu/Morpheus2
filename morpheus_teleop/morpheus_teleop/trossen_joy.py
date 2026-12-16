@@ -54,7 +54,7 @@ class TrossenJoy(Node):
         if InterbotixManipulatorXS is not None:
             try:
                 self.robot = InterbotixManipulatorXS(
-                    robot_model, 'interbotix_arm', 'interbotix_gripper'
+                    robot_model, 'arm', 'gripper'
                 )
             except Exception as e:
                 self.get_logger().warn(
@@ -100,7 +100,12 @@ class TrossenJoy(Node):
         transformation_matrix = np.concatenate((augmented_matrix, [[0, 0, 0, 1]]), axis=0)
 
         try:
-            self.robot.arm.set_ee_pose_matrix(transformation_matrix)
+            self.robot.arm.set_ee_pose_matrix(
+                transformation_matrix,
+                moving_time=0.05,
+                accel_time=0.02,
+                blocking=False,
+            )
         except Exception as e:
             self.get_logger().debug(f'Error setting ee pose: {e}')
 
@@ -109,9 +114,9 @@ class TrossenJoy(Node):
             return
         try:
             if grip == 1:
-                self.robot.gripper.close()
+                self.robot.gripper.grasp()
             elif grip == 0:
-                self.robot.gripper.open()
+                self.robot.gripper.release()
         except Exception as e:
             self.get_logger().debug(f'Error commanding gripper: {e}')
 

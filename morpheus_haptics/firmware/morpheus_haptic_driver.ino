@@ -49,6 +49,7 @@ bool muxZReady = false;
 unsigned long channelInterval = 30;
 unsigned long channelDuration = 100;
 uint8_t muxAddress = MUX_X;
+bool discardingOverflow = false;
 
 int muxIndexForAddr(uint8_t addr) {
   return (addr == MUX_X) ? 0 : 1;
@@ -169,6 +170,8 @@ void stopAllMotors() {
     }
     disableotherchannel(MUX_Z);
   }
+  stepIndexZ = 0;
+  revstepIndexZ = 3;
 }
 
 void processSerialLine(const char* line) {
@@ -206,15 +209,19 @@ void loop() {
   while (Serial.available() > 0) {
     char c = Serial.read();
     if (c == '\n' || c == '\r') {
-      if (bufferLength > 0) {
+      if (discardingOverflow) {
+        discardingOverflow = false;
+        bufferLength = 0;
+      } else if (bufferLength > 0) {
         serialBuffer[bufferLength] = '\0';
         processSerialLine(serialBuffer);
         bufferLength = 0;
       }
-    } else if (bufferLength < BUFFER_SIZE - 1) {
+    } else if (!discardingOverflow && bufferLength < BUFFER_SIZE - 1) {
       serialBuffer[bufferLength++] = c;
     } else {
-      bufferLength = 0; // buffer overflow reset
+      discardingOverflow = true;
+      bufferLength = 0; // discard rest of oversized line until newline
     }
   }
 
@@ -234,21 +241,22 @@ void loop() {
 
 void handleFeedback(char mode, float x, float y, float z) {
   if (mode == '1' || mode == '2') {
-    disableotherchannel(MUX_Z);
+    if (muxZReady) disableotherchannel(MUX_Z);
     muxAddress = MUX_X;
   }
   if (mode == '3' || mode == '4') {
-    disableotherchannel(MUX_X);
+    if (muxXReady) disableotherchannel(MUX_X);
     muxAddress = MUX_Z;
   }
 
   float absX = fabs(x), absY = fabs(y), absZ = fabs(z);
-  bool x_in_range = (absX <= 0.07f && absX >= 0.005f);
-  bool y_in_range = (absY <= 0.07f && absY >= 0.005f);
-  bool z_in_range = (absZ <= 0.07f && absZ >= 0.005f);
+  bool x_in_range = (absX <= 0.0705f && absX >= 0.005f);
+  bool y_in_range = (absY <= 0.0705f && absY >= 0.005f);
+  bool z_in_range = (absZ <= 0.0705f && absZ >= 0.005f);
 
   if (x_in_range || y_in_range || z_in_range) {
     if ((muxAddress == MUX_X && !muxXReady) || (muxAddress == MUX_Z && !muxZReady)) {
+      stopAllMotors();
       motorsActive = false;
       activeAxis = 'N';
       return;
@@ -286,11 +294,11 @@ void handleFeedback(char mode, float x, float y, float z) {
 
 void handleZfeedback(char mode, float x) {
   if (mode == '1' || mode == '2') {
-    disableotherchannel(MUX_Z);
+    if (muxZReady) disableotherchannel(MUX_Z);
     muxAddress = MUX_X;
   }
   if (mode == '3' || mode == '4') {
-    disableotherchannel(MUX_X);
+    if (muxXReady) disableotherchannel(MUX_X);
     muxAddress = MUX_Z;
   }
   if ((muxAddress == MUX_X && !muxXReady) || (muxAddress == MUX_Z && !muxZReady)) {

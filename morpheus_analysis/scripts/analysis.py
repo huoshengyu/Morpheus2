@@ -69,9 +69,11 @@ class Analysis:
             self.timestamps = np.arange(len(self.rows), dtype=np.float64)
 
     @staticmethod
-    def _parse_joint_state_cell(cell: str) -> Tuple[List[float], List[float]]:
+    def _parse_joint_state_cell(cell: Optional[str]) -> Tuple[List[float], List[float]]:
         pos: List[float] = []
         eff: List[float] = []
+        if not cell:
+            return pos, eff
         pos_match = re.search(r'pos:\[([^\]]*)\]', cell)
         eff_match = re.search(r'eff:\[([^\]]*)\]', cell)
         if pos_match and pos_match.group(1):

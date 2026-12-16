@@ -203,13 +203,14 @@ public:
     {
         RCLCPP_INFO(this->get_logger(), "Initializing collision node...");
 
-        // Initialize PlanningSceneMonitor
-        planning_scene_monitor_ = std::make_shared<planning_scene_monitor::PlanningSceneMonitor>(
-            shared_from_this(), robot_description_topic_, "planning_scene_monitor");
-        // Start the PlanningSceneMonitor
-        planning_scene_monitor_->startStateMonitor(joint_states_topic_, attached_collision_object_topic_); // Get robot state updates from move group
-        planning_scene_monitor_->startWorldGeometryMonitor(collision_object_topic_, planning_scene_world_topic_, false); // Get world geometry updates from move group (octomap monitor disabled)
-        planning_scene_monitor_->startSceneMonitor(planning_scene_topic_); // Get planning scene updates from move group
+        if (!planning_scene_monitor_)
+        {
+            planning_scene_monitor_ = std::make_shared<planning_scene_monitor::PlanningSceneMonitor>(
+                shared_from_this(), robot_description_topic_, "planning_scene_monitor");
+            planning_scene_monitor_->startStateMonitor(joint_states_topic_, attached_collision_object_topic_);
+            planning_scene_monitor_->startWorldGeometryMonitor(collision_object_topic_, planning_scene_world_topic_, false);
+            planning_scene_monitor_->startSceneMonitor(planning_scene_topic_);
+        }
         // Ensure the PlanningSceneMonitor is ready
         planning_scene_monitor_->requestPlanningSceneState(planning_scene_service_);
 
@@ -443,15 +444,22 @@ public:
     {
         try
         {
-            double gain = 1.0;
-            double safe_distance = 0.25;
-            gradient_forces.resize(gsr->gradients_[index].gradients.size()); // One force per gradient
-            for (std::size_t j = 0; j < gsr->gradients_[index].gradients.size(); ++j)
+            if (!gsr || index >= gsr->gradients_.size())
+            {
+                gradient_forces.clear();
+                return;
+            }
+            const double gain = 1.0;
+            const double safe_distance = 0.25;
+            const auto& grad_link = gsr->gradients_[index];
+            const std::size_t count = std::min(grad_link.gradients.size(), grad_link.distances.size());
+            gradient_forces.resize(count);
+            for (std::size_t j = 0; j < count; ++j)
             {
                 // Force is proportional to negative gradient (moving away from obstacle)
                 // Here we use a simple linear factor, decreasing as distance increases
-                double distance_factor = std::min(1.0, std::max(0.0, 1 - (gsr->gradients_[index].distances[j]/safe_distance))); // Stronger force if nearer to collision
-                Eigen::Vector3d force = gain * gsr->gradients_[index].gradients[j] * distance_factor; // Scale force by distance factor
+                double distance_factor = std::min(1.0, std::max(0.0, 1 - (grad_link.distances[j] / safe_distance))); // Stronger force if nearer to collision
+                Eigen::Vector3d force = gain * grad_link.gradients[j] * distance_factor; // Scale force by distance factor
                 gradient_forces[j] = force;
             }
         }
@@ -511,7 +519,8 @@ public:
         }
     }
 
-    void getProximityPoses(const collision_detection::GroupStateRepresentationConstPtr& gsr,
+    void getProximityPoses(const planning_scene::PlanningScene& scene,
+                           const collision_detection::GroupStateRepresentationConstPtr& gsr,
                            const std::vector<std::string>& link_names,
                            EigenSTL::vector_Isometry3d& poses)
     {
@@ -520,18 +529,18 @@ public:
             return;
         }
 
-        auto robot_state = std::make_shared<moveit::core::RobotState>(
-            planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_)->getCurrentState());
-        
+        const moveit::core::RobotState& robot_state = scene.getCurrentState();
+        const std::size_t count = std::min(gsr->gradients_.size(), link_names.size());
+
         // Preallocate output vector
-        poses = EigenSTL::vector_Isometry3d(gsr->gradients_.size());
+        poses = EigenSTL::vector_Isometry3d(count);
 
         // The gsr_ (GroupStateRepresentation) contains gradients for each link and each attached object
         // Gradients are in the planning (world) frame, so link poses must also be in global frame.
-        for (std::size_t i = 0; i < gsr->gradients_.size(); ++i)
+        for (std::size_t i = 0; i < count; ++i)
         {
-            const moveit::core::LinkModel* link = robot_state->getLinkModel(link_names[i]);
-            poses[i] = link ? robot_state->getGlobalLinkTransform(link) : Eigen::Isometry3d::Identity();
+            const moveit::core::LinkModel* link = robot_state.getLinkModel(link_names[i]);
+            poses[i] = link ? robot_state.getGlobalLinkTransform(link) : Eigen::Isometry3d::Identity();
         }
     }
 
@@ -544,14 +553,15 @@ public:
         {
             return;
         }
-        
+
+        const std::size_t count = std::min(gsr->gradients_.size(), points.size());
         // Preallocate output vectors
-        resultant_forces = EigenSTL::vector_Vector3d(gsr->gradients_.size());
-        resultant_moments = EigenSTL::vector_Vector3d(gsr->gradients_.size());
+        resultant_forces = EigenSTL::vector_Vector3d(count);
+        resultant_moments = EigenSTL::vector_Vector3d(count);
 
         // The gsr_ (GroupStateRepresentation) contains gradients for each link and each attached object
         // Gradients are in world frame. We map them to joint torques using the Jacobian: tau = J^T * F
-        for (std::size_t i = 0; i < gsr->gradients_.size(); ++i)
+        for (std::size_t i = 0; i < count; ++i)
         {
             EigenSTL::vector_Vector3d gradient_points;
             getGradientPointsByIndex(gsr, i, gradient_points);
@@ -586,9 +596,12 @@ public:
         }
         joint_torques = Eigen::VectorXd::Zero(arm_jmg->getActiveVariableCount());
 
+        const std::size_t count = std::min(
+            std::min(gsr->gradients_.size(), link_names.size()),
+            std::min(resultant_forces.size(), resultant_moments.size()));
         // The gsr_ (GroupStateRepresentation) contains gradients for each link and each attached object
         // Gradients are in world frame. We map them to joint torques using the Jacobian: tau = J^T * F
-        for (std::size_t i = 0; i < gsr->gradients_.size(); ++i)
+        for (std::size_t i = 0; i < count; ++i)
         {
             getProximityTorquesByLink(gsr, link_names[i], Eigen::Vector3d::Zero(), resultant_forces[i], resultant_moments[i], joint_torques);
         }
@@ -600,8 +613,9 @@ public:
                                   visualization_msgs::msg::MarkerArray& arr)
     {
         rclcpp::Time now = shared_from_this()->get_clock()->now();
+        const std::size_t count = std::min(forces.size(), points.size());
         // For each proximity force, create an arrow marker in Rviz
-        for (std::size_t i = 0; i < forces.size(); ++i)
+        for (std::size_t i = 0; i < count; ++i)
         {
             visualization_msgs::msg::Marker marker;
             marker.type = visualization_msgs::msg::Marker::ARROW;
@@ -735,7 +749,7 @@ public:
             return;
         }
         getProximityLinkNames(gsr_, proximity_link_names_);
-        getProximityPoses(gsr_, proximity_link_names_, proximity_poses_);
+        getProximityPoses(*scene, gsr_, proximity_link_names_, proximity_poses_);
         // Get the translation part of the poses
         EigenSTL::vector_Vector3d proximity_points;
         for (const auto& pose : proximity_poses_)

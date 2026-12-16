@@ -422,6 +422,11 @@ void SpawnerNode::detach(const int & index)
 void SpawnerNode::detach_fake(
   const moveit_msgs::msg::AttachedCollisionObject::SharedPtr & attached_collision_object)
 {
+  if (!planning_scene_fake_monitor_) {
+    RCLCPP_WARN(this->get_logger(),
+      "detach_fake called before planning_scene_fake_monitor_ initialization");
+    return;
+  }
   // Debug printouts
   RCLCPP_INFO_STREAM(this->get_logger(), "Detaching object");
 
