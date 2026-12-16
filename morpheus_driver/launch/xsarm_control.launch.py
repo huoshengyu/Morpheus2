@@ -169,8 +169,15 @@ def launch_setup(context, *args, **kwargs):
     nodes_to_start.append(controller_manager_node)
 
     # 3. Controller Spawners
-    # Always active controllers: joint_state_broadcaster and gripper_controller
+    # On real hardware xs_sdk already publishes joint_states and control.urdf.xacro
+    # omits gripper from ros2_control; only spawn joint_state_broadcaster in sim/mock.
     spawn_joint_state_broadcaster_node = Node(
+        condition=IfCondition(
+            OrSubstitution(
+                use_sim_launch_arg,
+                use_mock_hardware_launch_arg,
+            )
+        ),
         name='joint_state_broadcaster_spawner',
         package='controller_manager',
         executable='spawner',

@@ -246,6 +246,7 @@ def launch_setup(context):
 
 
 def generate_launch_description():
+    ur_type = LaunchConfiguration("ur_type")
     declared_arguments = []
     # UR specific arguments
     declared_arguments.append(

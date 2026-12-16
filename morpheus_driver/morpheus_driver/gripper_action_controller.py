@@ -166,9 +166,14 @@ class GripperActionController(Node):
             return
         if wait_for_result:
             self.waiting_for_result = True
-            
-        if not self._action_client.wait_for_server(timeout_sec=0.5):
-            self.get_logger().warn(f'Action server {self.action_name} unavailable; dropping goal')
+
+        if not self._action_client.server_is_ready():
+            self.get_logger().warn_throttle(
+                self.get_clock(), 2.0,
+                f'Action server {self.action_name} unavailable; dropping goal'
+            ) if hasattr(self.get_logger(), 'warn_throttle') else self.get_logger().warn(
+                f'Action server {self.action_name} unavailable; dropping goal'
+            )
             self.waiting_for_result = False
             return None
         self._send_goal_future = self._action_client.send_goal_async(
@@ -177,27 +182,32 @@ class GripperActionController(Node):
         )
         self._send_goal_future.add_done_callback(self._goal_response_callback)
         return self._send_goal_future
-    
+
     def _goal_response_callback(self, future):
         """Handle goal response from action server."""
-        goal_handle = future.result()
+        try:
+            goal_handle = future.result()
+        except Exception as e:
+            self.get_logger().warn(f'Goal response error: {e}')
+            self.waiting_for_result = False
+            return
         if not goal_handle.accepted:
             self.get_logger().warn('Goal rejected by action server')
             self.waiting_for_result = False
             return
-        
+
         self._goal_handle = goal_handle
         self.get_logger().debug('Goal accepted by action server')
-        
+
         # Get the result asynchronously
         self._get_result_future = goal_handle.get_result_async()
         self._get_result_future.add_done_callback(self._get_result_callback)
         return self._get_result_future
-    
+
     def _get_result_callback(self, future):
         """Handle action result."""
-        result = future.result().result
         try:
+            result = future.result().result
             self.get_logger().debug(
                 f'Goal completed | Position: {np.array2string(np.array(result.state.position), precision=3)} | '
                 f'Velocity: {np.array2string(np.array(result.state.velocity), precision=3)}mm/s | '
@@ -205,10 +215,12 @@ class GripperActionController(Node):
                 f'Stalled: {result.stalled} | '
                 f'Reached goal: {result.reached_goal}'
             )
+            return result
         except Exception as e:
             self.get_logger().debug(f'Error processing result: {e}')
-        self.waiting_for_result = False
-        return result
+            return None
+        finally:
+            self.waiting_for_result = False
     
     def _feedback_callback(self, feedback_msg):
         """Handle action feedback."""
