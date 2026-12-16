@@ -35,6 +35,7 @@ endif()
 # Find required packages
 find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
+find_package(ament_index_cpp REQUIRED)
 find_package(rclpy REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(joy REQUIRED)
@@ -42,9 +43,12 @@ find_package(std_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(morpheus_msgs REQUIRED)
+find_package(yaml_cpp_vendor REQUIRED)
+find_package(yaml-cpp REQUIRED)
 set(THIS_PACKAGE_INCLUDE_DEPENDS
   ament_cmake
   ament_cmake_python
+  ament_index_cpp
   rclpy
   rclcpp
   joy
@@ -52,6 +56,8 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
   sensor_msgs
   geometry_msgs
   morpheus_msgs
+  yaml_cpp_vendor
+  yaml-cpp
 )
 
 # ------------------------------------------------------------------------------
@@ -78,11 +84,22 @@ ament_python_install_package(${PROJECT_NAME})
 # ------------------------------------------------------------------------------
 # Shared Resources
 # ------------------------------------------------------------------------------
-install(DIRECTORY launch
+install(DIRECTORY config launch
   DESTINATION share/${PROJECT_NAME}
 )
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_button_mappings test/test_button_mappings.cpp)
+  if(TARGET test_button_mappings)
+    target_include_directories(test_button_mappings PRIVATE include)
+    target_link_libraries(test_button_mappings yaml-cpp::yaml-cpp)
+    ament_target_dependencies(test_button_mappings ament_index_cpp)
+    target_compile_definitions(test_button_mappings PRIVATE
+      BUTTON_MAPPINGS_YAML_PATH="${CMAKE_CURRENT_SOURCE_DIR}/config/button_mappings.yaml"
+    )
+  endif()
+
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(test_teleop_utils test/test_teleop_utils.py)
 

@@ -20,67 +20,71 @@
 
 
 # General Imports
+from pathlib import Path
+
+from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import PackageNotFoundError
 import numpy as np
 # ROS Imports
 from rclpy.logging import get_logger
+import yaml
+
+
+def default_button_mappings_path():
+    """Return the path to the shared button_mappings.yaml file."""
+    source_path = Path(__file__).resolve().parents[1] / 'config' / 'button_mappings.yaml'
+    try:
+        share_path = (
+            Path(get_package_share_directory('morpheus_teleop'))
+            / 'config'
+            / 'button_mappings.yaml'
+        )
+        if share_path.is_file():
+            return share_path
+    except PackageNotFoundError:
+        pass
+    return source_path
+
+
+def load_button_mappings(yaml_path=None):
+    """Load controller button/axis mappings from YAML into (kind, index) dicts."""
+    path = Path(yaml_path) if yaml_path is not None else default_button_mappings_path()
+    with path.open('r', encoding='utf-8') as stream:
+        data = yaml.safe_load(stream) or {}
+
+    controllers = data.get('controllers')
+    if not isinstance(controllers, dict):
+        raise ValueError(f"Missing 'controllers' map in {path}")
+
+    mappings = {}
+    for name, spec in controllers.items():
+        if not isinstance(spec, dict):
+            continue
+        profile = {}
+        for action, idx in (spec.get('buttons') or {}).items():
+            profile[str(action)] = (0, int(idx))
+        for action, idx in (spec.get('axes') or {}).items():
+            profile[str(action)] = (1, int(idx))
+        mappings[str(name)] = profile
+
+    aliases = data.get('aliases') or {}
+    for alias_name, target_name in aliases.items():
+        target_key = str(target_name)
+        if target_key not in mappings:
+            raise ValueError(
+                f"Alias '{alias_name}' points to unknown controller '{target_key}' in {path}"
+            )
+        mappings[str(alias_name)] = dict(mappings[target_key])
+
+    return mappings
+
 
 # ROS2 Joy controller button mappings
 # https://github.com/ros-drivers/joystick_drivers/blob/ros2/joy/README.md
-# 'key':[i,j] where i,j select input channel [buttons, axes][i][j]
-# Buttons:      [X/A, O/B, S/X, T/Y, Share, Xbox/PS, Menu, Lstick, Rstick, LB, RB, Dpad U, D, L, R]
-# Axes:         [-Lstick x, Lstick y, -Rstick x, Rstick y, LT, RT]
-bm = {
-    # Command           Gamepad Input
-    # Buttons:  [X/A, O/B, S/X, T/Y, Share, Xbox/PS, Menu, Lstick, Rstick, LB, RB, Dpad U, D, L, R]
-    'GRIPPER_PWM_DEC':  (0, 0),
-    'GRIPPER_OPEN':     (0, 1),
-    'GRIPPER_PWM_INC':  (0, 2),
-    'GRIPPER_CLOSE':    (0, 3),
-    'SLEEP_POSE':       (0, 4),
-    'FRAME_SWAP':       (0, 5),
-    'HOME_POSE':        (0, 6),
-    'FLIP_EE_X':        (0, 7),
-    'FLIP_EE_ROLL':     (0, 8),
-    'WAIST_CCW':        (0, 9),
-    'WAIST_CW':         (0, 10),
-    'SPEED_INC':        (0, 11),
-    'SPEED_DEC':        (0, 12),
-    'SPEED_COARSE':     (0, 13),
-    'SPEED_FINE':       (0, 14),
-    # Axes:     [-Lstick x, Lstick y, -Rstick x, Rstick y, LT, RT]
-    'EE_X':             (1, 0),
-    'EE_Z':             (1, 1),
-    'EE_ROLL':          (1, 2),
-    'EE_PITCH':         (1, 3),
-    'EE_Y_INC':         (1, 4),
-    'EE_Y_DEC':         (1, 5),
-    }
-
-
-bm_xbox360 = {
-    'GRIPPER_PWM_DEC':  (0, 0),
-    'GRIPPER_OPEN':     (0, 1),
-    'GRIPPER_PWM_INC':  (0, 2),
-    'GRIPPER_CLOSE':    (0, 3),
-    'SLEEP_POSE':       (0, 4),
-    'FRAME_SWAP':       (0, 5),
-    'HOME_POSE':        (0, 6),
-    'FLIP_EE_X':        (0, 7),
-    'FLIP_EE_ROLL':     (0, 8),
-    'WAIST_CCW':        (0, 9),
-    'WAIST_CW':         (0, 10),
-    'SPEED_INC':        (0, 11),
-    'SPEED_DEC':        (0, 12),
-    'SPEED_COARSE':     (0, 13),
-    'SPEED_FINE':       (0, 14),
-    # Axes: [-Lstick x, Lstick y, LT(1..-1), -Rstick x, Rstick y, RT(1..-1)]
-    'EE_X':             (1, 0),
-    'EE_Z':             (1, 1),
-    'EE_Y_INC':         (1, 2),
-    'EE_ROLL':          (1, 3),
-    'EE_PITCH':         (1, 4),
-    'EE_Y_DEC':         (1, 5),
-}
+# 'key': (i, j) where i, j select input channel [buttons, axes][i][j]
+button_mappings = load_button_mappings()
+bm = button_mappings['gamepad']
+bm_xbox360 = button_mappings['xbox360']
 
 
 def joy_msg_to_dict(
@@ -98,7 +102,7 @@ def joy_msg_to_dict(
     buttons = np.array(msg.buttons)
     axes = np.array(msg.axes, dtype=float)
     is_xbox360 = controller_type == 'xbox360'
-    active_bm = bm_xbox360 if is_xbox360 else bm
+    active_bm = button_mappings.get(controller_type, bm)
 
     if is_xbox360:
         # Normalize Xbox 360 LT (axis 2) and RT (axis 5) from resting +1.0..-1.0 into [0, 1]

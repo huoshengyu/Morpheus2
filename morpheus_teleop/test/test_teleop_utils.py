@@ -20,7 +20,8 @@
 
 from geometry_msgs.msg import TransformStamped, Twist
 from morpheus_teleop.frame_utils import rearrange_command, transform_command
-from morpheus_teleop.joy_utils import joy_msg_to_dict
+from morpheus_teleop.joy_utils import bm, bm_xbox360, button_mappings
+from morpheus_teleop.joy_utils import joy_msg_to_dict, load_button_mappings
 from morpheus_teleop.utils import twist_to_wrench
 import numpy as np
 from sensor_msgs.msg import Joy
@@ -108,3 +109,23 @@ def test_joy_msg_to_dict_xbox360_triggers_and_right_stick():
     assert np.isclose(result['EE_Y'], 0.5)
     assert np.isclose(result['EE_ROLL'], 0.5)
     assert np.isclose(result['EE_PITCH'], -0.5)
+
+
+def test_button_mappings_yaml_profiles_and_aliases():
+    """Verify shared YAML loads profiles, aliases, and distinct button/axis tuples."""
+    loaded = load_button_mappings()
+    for profile in ('gamepad', 'ps3', 'ps4', 'xbox360'):
+        assert profile in loaded
+        assert profile in button_mappings
+    assert loaded['ps3'] == loaded['gamepad']
+    assert loaded['ps4'] == loaded['gamepad']
+    assert bm == loaded['gamepad']
+    assert bm_xbox360 == loaded['xbox360']
+
+    # Same raw index (4, 5) in buttons vs axes remains distinct via (kind, idx)
+    assert bm['SLEEP_POSE'] == (0, 4)
+    assert bm['EE_Y_INC'] == (1, 4)
+    assert bm['FRAME_SWAP'] == (0, 5)
+    assert bm['EE_Y_DEC'] == (1, 5)
+    assert bm_xbox360['EE_Y_INC'] == (1, 2)
+    assert bm_xbox360['EE_ROLL'] == (1, 3)

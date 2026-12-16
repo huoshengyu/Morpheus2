@@ -47,6 +47,9 @@ find_package(moveit_core REQUIRED)
 find_package(moveit_msgs REQUIRED)
 find_package(morpheus_teleop REQUIRED)
 find_package(morpheus_msgs REQUIRED)
+find_package(ament_index_cpp REQUIRED)
+find_package(yaml_cpp_vendor REQUIRED)
+find_package(yaml-cpp REQUIRED)
 
 add_library(move_to_named_target SHARED
   src/move_to_named_target_action_server.cpp)
@@ -72,7 +75,15 @@ ament_target_dependencies(
 )
 
 add_executable(visualization src/trajectory.cpp)
-ament_target_dependencies(visualization rclcpp moveit_ros_planning_interface moveit_visual_tools morpheus_teleop)
+ament_target_dependencies(
+  visualization
+  rclcpp
+  moveit_ros_planning_interface
+  moveit_visual_tools
+  morpheus_teleop
+  ament_index_cpp
+)
+target_link_libraries(visualization yaml-cpp::yaml-cpp)
 
 add_executable(goal_vibration src/goal_vibration.cpp)
 ament_target_dependencies(goal_vibration rclcpp std_msgs geometry_msgs)

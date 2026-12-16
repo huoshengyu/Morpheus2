@@ -1,0 +1,83 @@
+# ---------------------------------------------------------------------------
+# Morpheus2: ROS2 control and feedback for manual teleoperation research
+# Copyright (C) 2026 Brian Huo
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+# ---------------------------------------------------------------------------
+#
+# Shared ROS 2 sensor_msgs/Joy controller button and axis mappings.
+# Loaded by both Python (morpheus_teleop.joy_utils) and C++
+# (morpheus_teleop/button_mappings.hpp).
+#
+# Reference: https://github.com/ros-drivers/joystick_drivers/blob/ros2/joy/README.md
+
+aliases:
+  ps3: gamepad
+  ps4: gamepad
+
+controllers:
+  gamepad:
+    # Buttons: [X/A, O/B, S/X, T/Y, Share, Xbox/PS, Menu, Lstick, Rstick, LB, RB,
+    #           Dpad U, D, L, R]
+    buttons:
+      GRIPPER_PWM_DEC: 0
+      GRIPPER_OPEN: 1
+      GRIPPER_PWM_INC: 2
+      GRIPPER_CLOSE: 3
+      SLEEP_POSE: 4
+      FRAME_SWAP: 5
+      HOME_POSE: 6
+      FLIP_EE_X: 7
+      FLIP_EE_ROLL: 8
+      WAIST_CCW: 9
+      WAIST_CW: 10
+      SPEED_INC: 11
+      SPEED_DEC: 12
+      SPEED_COARSE: 13
+      SPEED_FINE: 14
+    # Axes: [-Lstick x, Lstick y, -Rstick x, Rstick y, LT, RT]
+    axes:
+      EE_X: 0
+      EE_Z: 1
+      EE_ROLL: 2
+      EE_PITCH: 3
+      EE_Y_INC: 4
+      EE_Y_DEC: 5
+
+  xbox360:
+    # Buttons match SDL2/joy GameController ordering above.
+    buttons:
+      GRIPPER_PWM_DEC: 0
+      GRIPPER_OPEN: 1
+      GRIPPER_PWM_INC: 2
+      GRIPPER_CLOSE: 3
+      SLEEP_POSE: 4
+      FRAME_SWAP: 5
+      HOME_POSE: 6
+      FLIP_EE_X: 7
+      FLIP_EE_ROLL: 8
+      WAIST_CCW: 9
+      WAIST_CW: 10
+      SPEED_INC: 11
+      SPEED_DEC: 12
+      SPEED_COARSE: 13
+      SPEED_FINE: 14
+    # Axes: [-Lstick x, Lstick y, LT(1..-1), -Rstick x, Rstick y, RT(1..-1)]
+    axes:
+      EE_X: 0
+      EE_Z: 1
+      EE_Y_INC: 2
+      EE_ROLL: 3
+      EE_PITCH: 4
+      EE_Y_DEC: 5

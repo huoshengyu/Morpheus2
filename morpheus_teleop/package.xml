@@ -27,6 +27,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>
+  <depend>ament_index_cpp</depend>
   <depend>rclpy</depend>
   <depend>rclcpp</depend>
   <depend>joy</depend>
@@ -39,9 +40,13 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   <depend>trajectory_msgs</depend>
   <depend>control_msgs</depend>
   <depend>python3-numpy</depend>
+  <depend>yaml_cpp_vendor</depend>
+  <exec_depend>ament_index_python</exec_depend>
   <exec_depend>python3-scipy</exec_depend>
   <exec_depend>python3-pynput</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <exec_depend>interbotix_xs_modules</exec_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

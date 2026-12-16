@@ -103,7 +103,7 @@ class TrajectoryNode : public rclcpp::Node
         Eigen::Affine3d forward_;
         Eigen::Affine3d goal_;
         std::size_t segment_index_{0};
-        std::map<std::string, int> cntlr_;                           // Holds the controller button mappings
+        morpheus_teleop::ControllerMapping cntlr_;                    // Holds the controller button and axis mappings
         bool segment_swapped_{false};
         bool initialized_{false};
         int init_retry_ticks_{0};
@@ -429,6 +429,7 @@ class TrajectoryNode : public rclcpp::Node
             segment_index_ = 0;
             segment_swapped_ = false;
 
+            const auto button_mappings = morpheus_teleop::load_button_mappings();
             std::string controller_type = this->get_parameter("controller").as_string();
             bool use_joy = false;
             bool use_gello = false;
@@ -1072,9 +1073,9 @@ class TrajectoryNode : public rclcpp::Node
             {
                 return;
             }
-            const auto it_prev = cntlr_.find("FLIP_EE_X");
-            const auto it_next = cntlr_.find("FLIP_EE_ROLL");
-            if (it_prev == cntlr_.end() || it_next == cntlr_.end())
+            const auto it_prev = cntlr_.buttons.find("FLIP_EE_X");
+            const auto it_next = cntlr_.buttons.find("FLIP_EE_ROLL");
+            if (it_prev == cntlr_.buttons.end() || it_next == cntlr_.buttons.end())
             {
                 return;
             }

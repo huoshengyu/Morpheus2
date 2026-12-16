@@ -39,8 +39,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   <depend>moveit_ros_planning</depend>
   <depend>moveit_ros_planning_interface</depend>
   <depend>moveit_visual_tools</depend>
+  <depend>ament_index_cpp</depend>
   <depend>morpheus_teleop</depend>
   <depend>morpheus_msgs</depend>
+  <depend>yaml_cpp_vendor</depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
