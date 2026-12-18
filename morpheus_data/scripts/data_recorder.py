@@ -28,10 +28,11 @@ from typing import Dict, List, Any
 
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from sensor_msgs.msg import JointState, Joy
 from std_msgs.msg import String, Bool, Float64, Float64MultiArray
-from geometry_msgs.msg import PoseStamped, TwistStamped, WrenchStamped
+from geometry_msgs.msg import PoseStamped, TwistStamped, Vector3, WrenchStamped
 from rosidl_runtime_py.utilities import get_message
 
 
@@ -49,12 +50,23 @@ class DataRecorder(Node):
         self.declare_parameter('base_dir', default_base_dir)
         self.declare_parameter('basename_topic', 'session/basename')
         self.declare_parameter('recording_topic', 'session/recording')
+        self.declare_parameter('auto_start', True)
         self.declare_parameter('log_rate_hz', 20.0)
         self.declare_parameter('append', False)
         self.declare_parameter('flush_each_row', False)
         self.declare_parameter('record_csv', True)
         self.declare_parameter('record_bag', False)
         self.declare_parameter('record_all_topics', False)
+        self.declare_parameter(
+            'excluded_topics',
+            [
+                '/parameter_events',
+                '/rosout',
+                '/robot_description',
+                '/robot_description_semantic',
+                '/tf_static',
+            ],
+        )
 
         # Customizable list of recorded ROS topics (relative by default for namespace support)
         default_topics = ['joint_states', 'joy', 'collision/torques', 'ee_pose']
@@ -63,12 +75,16 @@ class DataRecorder(Node):
         self.base_dir = self.get_parameter('base_dir').value
         basename_topic = self.get_parameter('basename_topic').value
         recording_topic = self.get_parameter('recording_topic').value
+        auto_start = bool(self.get_parameter('auto_start').value)
         log_rate_hz = self.get_parameter('log_rate_hz').value
         self.append = self.get_parameter('append').value
         self.flush_each_row = self.get_parameter('flush_each_row').value
         self.record_csv = self.get_parameter('record_csv').value
         self.record_bag = self.get_parameter('record_bag').value
         self.record_all_topics = self.get_parameter('record_all_topics').value
+        self.excluded_topics = {
+            str(t).strip() for t in (self.get_parameter('excluded_topics').value or []) if str(t).strip()
+        }
 
         raw_topics = self.get_parameter('recorded_topics').value
         if isinstance(raw_topics, str):
@@ -101,11 +117,16 @@ class DataRecorder(Node):
         self.current_basename = None
         self.resolved_basename = None
         self._resolved_for = None
-        self.is_recording = True
+        self._using_fallback_basename = False
+        self._csv_rows_written = 0
+        self.is_recording = auto_start
         self.csv_file = None
         self.csv_writer = None
         self.lock = threading.Lock()
         self.bag_process = None
+        self._topic_subs = {}
+        self._topic_msg_types = {}
+        self._unresolved_topics = set()
 
         # Data cache for recorded topics
         self.data_cache: Dict[str, Any] = {}
@@ -113,11 +134,16 @@ class DataRecorder(Node):
             self.data_cache[topic] = None
 
         # Subscriptions for control signals
+        latched_qos = QoSProfile(
+            depth=1,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            reliability=ReliabilityPolicy.RELIABLE,
+        )
         self.basename_sub = self.create_subscription(
             String, basename_topic, self.basename_callback, 10
         )
         self.rec_sub = self.create_subscription(
-            Bool, recording_topic, self.recording_callback, 10
+            Bool, recording_topic, self.recording_callback, latched_qos
         )
 
         # Dynamic subscriptions for recorded topics
@@ -150,6 +176,12 @@ class DataRecorder(Node):
             return f'{ns}/{clean}' if ns else f'/{clean}'
         return clean
 
+    def _is_topic_excluded(self, topic_name: str) -> bool:
+        if topic_name in self.excluded_topics:
+            return True
+        suffix = '/' + topic_name.strip('/').split('/')[-1]
+        return suffix in {'/robot_description', '/robot_description_semantic', '/tf_static'}
+
     def _discover_all_graph_topics(self):
         """Query ROS graph and append discovered active topics."""
         topic_types = self.get_topic_names_and_types()
@@ -158,8 +190,7 @@ class DataRecorder(Node):
             for topic_name, type_list in topic_types:
                 if not type_list:
                     continue
-                # Skip internal daemon/parameter topics
-                if topic_name in ['/parameter_events', '/rosout']:
+                if self._is_topic_excluded(topic_name):
                     continue
                 if topic_name not in self.recorded_topics and topic_name not in resolved_existing:
                     self.recorded_topics.append(topic_name)
@@ -167,7 +198,7 @@ class DataRecorder(Node):
                     if topic_name not in self.data_cache:
                         self.data_cache[topic_name] = None
 
-    def _get_msg_type_for_topic(self, topic: str):
+    def _get_msg_type_for_topic(self, topic: str, return_source: bool = False):
         # 1. Query topic types from graph using resolved topic name
         resolved_topic = self._resolve_topic(topic)
         topic_types = dict(self.get_topic_names_and_types())
@@ -177,30 +208,88 @@ class DataRecorder(Node):
             try:
                 msg_cls = get_message(type_str)
                 if msg_cls is not None:
-                    return msg_cls
+                    return (msg_cls, True) if return_source else msg_cls
             except Exception:
                 pass
 
         # 2. Heuristic fallback
         clean = topic.lower()
+        inferred = None
         if 'joy' in clean:
-            return Joy
+            inferred = Joy
+        elif 'contactmap' in clean:
+            try:
+                inferred = get_message('morpheus_msgs/msg/ContactMap')
+            except Exception:
+                inferred = None
+        elif clean.endswith('/contact') or clean == 'contact' or 'contact_info' in clean:
+            try:
+                inferred = get_message('moveit_msgs/msg/ContactInformation')
+            except Exception:
+                inferred = None
+        elif 'directional_distance' in clean or 'yaw_distance' in clean:
+            inferred = Vector3
         elif 'torque' in clean or 'joint' in clean:
-            return JointState
+            inferred = JointState
         elif 'twist' in clean:
-            return TwistStamped
+            inferred = TwistStamped
         elif 'wrench' in clean:
-            return WrenchStamped
+            inferred = WrenchStamped
         elif 'pose' in clean or 'target_frame' in clean:
-            return PoseStamped
+            inferred = PoseStamped
         elif 'commands' in clean:
-            return Float64MultiArray
+            inferred = Float64MultiArray
         elif 'distance' in clean:
-            return Float64
-        self.get_logger().warn(
-            f"Could not infer message type for '{topic}'; defaulting to JointState"
-        )
-        return JointState
+            inferred = Float64
+
+        if inferred is None:
+            self.get_logger().warn(
+                f"Could not infer message type for '{topic}'; defaulting to JointState"
+            )
+            inferred = JointState
+        return (inferred, False) if return_source else inferred
+
+    def _subscribe_topic(self, clean_topic: str):
+        msg_type, from_graph = self._get_msg_type_for_topic(clean_topic, return_source=True)
+        if not from_graph:
+            self._unresolved_topics.add(clean_topic)
+        else:
+            self._unresolved_topics.discard(clean_topic)
+
+        if clean_topic in self._topic_subs and self._topic_msg_types.get(clean_topic) is msg_type:
+            return
+
+        old_sub = self._topic_subs.pop(clean_topic, None)
+        if old_sub is not None:
+            try:
+                self.destroy_subscription(old_sub)
+            except Exception:
+                pass
+            if old_sub in self.subs:
+                self.subs.remove(old_sub)
+
+        try:
+            sub = self.create_subscription(
+                msg_type,
+                clean_topic,
+                lambda msg, t=clean_topic: self._generic_callback(t, msg),
+                10
+            )
+            self.subs.append(sub)
+            self._topic_subs[clean_topic] = sub
+            self._topic_msg_types[clean_topic] = msg_type
+            self.get_logger().info(f"Subscribed to topic '{clean_topic}' as {msg_type.__name__}")
+        except Exception as e:
+            self.get_logger().warn(f"Failed to subscribe to '{clean_topic}': {e}")
+
+    def _refresh_unresolved_subscriptions(self):
+        if not self._unresolved_topics:
+            return
+        topic_types = dict(self.get_topic_names_and_types())
+        for clean_topic in list(self._unresolved_topics):
+            resolved = self._resolve_topic(clean_topic)
+            if resolved in topic_types or clean_topic in topic_types:
+                self._subscribe_topic(clean_topic)
 
     def _setup_topic_subscriptions(self):
         """Create subscriptions for recorded topics."""
@@ -208,23 +297,14 @@ class DataRecorder(Node):
             self._discover_all_graph_topics()
 
         self.subs = []
+        self._topic_subs = {}
+        self._topic_msg_types = {}
+        self._unresolved_topics = set()
         for topic in self.recorded_topics:
             clean_topic = topic.strip()
             if not clean_topic:
                 continue
-
-            msg_type = self._get_msg_type_for_topic(clean_topic)
-            try:
-                sub = self.create_subscription(
-                    msg_type,
-                    clean_topic,
-                    lambda msg, t=clean_topic: self._generic_callback(t, msg),
-                    10
-                )
-                self.subs.append(sub)
-                self.get_logger().info(f"Subscribed to topic '{clean_topic}' as {msg_type.__name__}")
-            except Exception as e:
-                self.get_logger().warn(f"Failed to subscribe to '{clean_topic}': {e}")
+            self._subscribe_topic(clean_topic)
 
     def _generic_callback(self, topic: str, msg):
         with self.lock:
@@ -240,20 +320,9 @@ class DataRecorder(Node):
                 new_topics = list(self.recorded_topics[prev_count:])
             for topic in new_topics:
                 clean_topic = topic.strip()
-                if not clean_topic:
-                    continue
-                msg_type = self._get_msg_type_for_topic(clean_topic)
-                try:
-                    sub = self.create_subscription(
-                        msg_type,
-                        clean_topic,
-                        lambda msg, t=clean_topic: self._generic_callback(t, msg),
-                        10
-                    )
-                    self.subs.append(sub)
-                    self.get_logger().info(f"Subscribed to discovered topic '{clean_topic}' as {msg_type.__name__}")
-                except Exception as e:
-                    self.get_logger().warn(f"Failed to subscribe to '{clean_topic}': {e}")
+                if clean_topic:
+                    self._subscribe_topic(clean_topic)
+        self._refresh_unresolved_subscriptions()
 
         if self.record_csv:
             with self.lock:
@@ -266,6 +335,7 @@ class DataRecorder(Node):
                 mode = 'a' if self.append and file_exists else 'w'
                 self.csv_file = open(csv_path, mode=mode, newline='')
                 self.csv_writer = csv.writer(self.csv_file)
+                self._csv_rows_written = 0
 
                 if mode == 'w':
                     header = ['timestamp']
@@ -362,11 +432,19 @@ class DataRecorder(Node):
                 self.bag_process = None
             else:
                 def _drain_stderr(proc):
+                    stderr_lines = []
                     try:
                         for raw_line in proc.stderr:
                             line = raw_line.decode(errors='replace').strip()
                             if line:
+                                stderr_lines.append(line)
                                 self.get_logger().debug(f"[rosbag2] {line}")
+                        ret_code = proc.wait()
+                        if ret_code not in (0, -signal.SIGINT, -signal.SIGTERM) and self.bag_process is proc:
+                            tail = " | ".join(stderr_lines[-5:])
+                            self.get_logger().error(
+                                f"rosbag2 exited unexpectedly with code {ret_code}: {tail}"
+                            )
                     except Exception:
                         pass
 
@@ -379,6 +457,21 @@ class DataRecorder(Node):
     def basename_callback(self, msg: String):
         new_name = os.path.basename(msg.data.strip()).replace('..', '_')
         if new_name and new_name != self.current_basename:
+            if self._using_fallback_basename and self._csv_rows_written == 0:
+                old_resolved = self.resolved_basename
+                with self.lock:
+                    if self.csv_file:
+                        self.csv_file.close()
+                        self.csv_file = None
+                        self.csv_writer = None
+                if old_resolved:
+                    old_csv = os.path.join(self.base_dir, f"{old_resolved}.csv")
+                    if os.path.isfile(old_csv):
+                        try:
+                            os.remove(old_csv)
+                        except OSError:
+                            pass
+            self._using_fallback_basename = False
             self.current_basename = new_name
             self.resolved_basename = None
             self._resolved_for = None
@@ -423,6 +516,8 @@ class DataRecorder(Node):
             f = msg.wrench.force
             t = msg.wrench.torque
             return f"{f.x:.4f};{f.y:.4f};{f.z:.4f};{t.x:.4f};{t.y:.4f};{t.z:.4f}"
+        elif isinstance(msg, Vector3):
+            return f"{msg.x:.4f};{msg.y:.4f};{msg.z:.4f}"
         elif isinstance(msg, Float64MultiArray):
             return ";".join(f"{v:.4f}" for v in msg.data)
         elif isinstance(msg, Float64):
@@ -440,24 +535,28 @@ class DataRecorder(Node):
             return str(msg).replace('\n', ' ').replace('\r', '')
 
     def log_tick(self):
+        self._refresh_unresolved_subscriptions()
+
         if not self.is_recording:
             return
 
         if self.current_basename is None:
             if (self.get_clock().now() - self.start_time).nanoseconds * 1e-9 < 2.5:
                 return
+            self._using_fallback_basename = True
             self.current_basename = self._default_fallback_basename()
 
-        if self.record_bag and self.bag_process is None:
+        if self.record_csv:
+            if self.csv_file is None:
+                self.init_csv_file()
+                if self.csv_file is None:
+                    return
+        elif self.record_bag and self.bag_process is None:
             self._start_bag_recording()
+            return
 
         if not self.record_csv:
             return
-
-        if self.csv_file is None:
-            self.init_csv_file()
-            if self.csv_file is None:
-                return
 
         now = self.get_clock().now().nanoseconds * 1e-9
 
@@ -473,6 +572,7 @@ class DataRecorder(Node):
         with self.lock:
             if self.csv_writer:
                 self.csv_writer.writerow(row)
+                self._csv_rows_written += 1
                 if self.flush_each_row:
                     self.csv_file.flush()
 

@@ -20,6 +20,7 @@
 import datetime
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String, Bool
 
 
@@ -46,8 +47,13 @@ class SessionManager(Node):
         recording_topic = self.get_parameter('recording_topic').value
 
         # Publishers (relative topics resolve within node namespace by default)
+        latched_qos = QoSProfile(
+            depth=1,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            reliability=ReliabilityPolicy.RELIABLE,
+        )
         self.basename_pub = self.create_publisher(String, basename_topic, 10)
-        self.recording_pub = self.create_publisher(Bool, recording_topic, 10)
+        self.recording_pub = self.create_publisher(Bool, recording_topic, latched_qos)
 
         # Periodic status publication (1 Hz for basename; auto_start published once)
         self.timer = self.create_timer(1.0, self.publish_status)

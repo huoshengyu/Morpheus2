@@ -17,6 +17,8 @@
 # ---------------------------------------------------------------------------
 
 
+import os
+
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
@@ -27,6 +29,10 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 def generate_launch_description():
     ld = LaunchDescription([
+        DeclareLaunchArgument(
+            name='namespace',
+            default_value='',
+        ),
         DeclareLaunchArgument(
             name='arm_group',
             default_value='arm',
@@ -39,9 +45,14 @@ def generate_launch_description():
             package='morpheus_spawner',
             executable='spawner',
             name='morpheus_spawner',
+            namespace=LaunchConfiguration('namespace'),
             output='screen',
             parameters=[
-                get_package_share_directory('morpheus_spawner') + '/config/collision_objects.yaml',
+                os.path.join(
+                    get_package_share_directory('morpheus_spawner'),
+                    'config',
+                    'collision_objects.yaml',
+                ),
                 {
                     'arm_group': LaunchConfiguration('arm_group'),
                     'use_sim_time': ParameterValue(

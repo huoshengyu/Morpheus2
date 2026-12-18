@@ -21,6 +21,7 @@
 #include <geometry_msgs/msg/vector3.hpp>
 
 #include <fcntl.h>      // open()
+#include <poll.h>       // poll()
 #include <termios.h>    // serial port control
 #include <unistd.h>     // write(), close()
 #include <errno.h>      // errno
@@ -142,16 +143,30 @@ private:
     }
 
     size_t written = 0;
+    int eagain_retries = 0;
+    const int max_eagain_retries = 50;
     while (written < len)
     {
       ssize_t n = write(serial_fd_, buf + written, len - written);
       if (n < 0)
       {
-        if (errno == EINTR) continue;
+        if (errno == EINTR)
+        {
+          continue;
+        }
+        if ((errno == EAGAIN || errno == EWOULDBLOCK) && eagain_retries++ < max_eagain_retries)
+        {
+          struct pollfd pfd{};
+          pfd.fd = serial_fd_;
+          pfd.events = POLLOUT;
+          poll(&pfd, 1, 2);
+          continue;
+        }
         RCLCPP_ERROR(this->get_logger(), "Serial write error: %s", strerror(errno));
         return false;
       }
-      written += n;
+      eagain_retries = 0;
+      written += static_cast<size_t>(n);
     }
     return true;
   }

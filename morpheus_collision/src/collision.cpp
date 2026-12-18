@@ -220,9 +220,9 @@ public:
         {
             RCLCPP_ERROR(this->get_logger(),
                 "Robot model not loaded in PlanningSceneMonitor for description '%s'. "
-                "Ensure robot_description is published or provided as a parameter. "
-                "Collision checking will remain inactive.",
+                "Resetting monitor for retry; collision checking will remain inactive.",
                 robot_description_topic_.c_str());
+            planning_scene_monitor_.reset();
             return shared_from_this();
         }
 
@@ -731,8 +731,15 @@ public:
             relative_contacts_.push_back(contactToRelativeContact(contact, *scene));
         }
 
+        // Convert PlanningScene to CollisionEnvDistanceField
+        collision_detection::CollisionRequest grad_req = c_req_;
+        grad_req.contacts = true;
+        if (!gripper_group_.empty() && robot_model && robot_model->hasJointModelGroup(gripper_group_))
+        {
+            grad_req.group_name.clear();
+        }
         getCollisionGradients(
-            c_req_,
+            grad_req,
             c_res_,
             scene->getCurrentState(),
             &scene->getAllowedCollisionMatrix(),
@@ -900,9 +907,9 @@ public:
 
         // Publish joint torques associated with proximity gradients
         if (proximity_torques_.size() > 0)
-        { 
+        {
             auto locked_scene = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_);
-            const auto* arm_jmg = locked_scene->getCurrentState().getJointModelGroup(arm_group_);
+            const auto* arm_jmg = locked_scene ? locked_scene->getCurrentState().getJointModelGroup(arm_group_) : nullptr;
             if (arm_jmg)
             {
                 sensor_msgs::msg::JointState torque_msg;
@@ -944,9 +951,9 @@ public:
             {
                 continue;
             }
-            // Split into keys and values for readability
-            auto key = key_value.first;
-            auto contact = key_value.second[0]; // Only get nearest contact
+            const auto min_it = std::min_element(
+                key_value.second.begin(), key_value.second.end(), compareContacts);
+            auto contact = *min_it;
 
             // Enforce condition
             if (isRobotObstacleContact(contact, scene))
@@ -1040,12 +1047,14 @@ public:
         return scene ? isRobotObstacleContact(contact, *scene) : false;
     }
 
-    std::string contactMapToString(collision_detection::CollisionResult::ContactMap contact_map)
+        std::string contactMapToString(const collision_detection::CollisionResult::ContactMap& contact_map)
     {
+        auto locked_scene = planning_scene_monitor::LockedPlanningSceneRO(planning_scene_monitor_);
+        const planning_scene::PlanningSceneConstPtr& scene = locked_scene;
         // Convert the key list to a string
         std::stringstream key_value_list_str;
         // Iterate over key-value pairs of contact_map
-        for (const auto& key_value : contact_map) 
+        for (const auto& key_value : contact_map)
         {
             if (key_value.second.empty())
             {
@@ -1053,10 +1062,12 @@ public:
             }
             // Separate keys from values for readability
             const std::pair<std::string, std::string>& key = key_value.first;
-            auto contact = key_value.second[0];
+            const auto min_it = std::min_element(
+                key_value.second.begin(), key_value.second.end(), compareContacts);
+            const auto& contact = *min_it;
 
             // Enforce condition
-            if (isRobotObstacleContact(contact))
+            if (scene && isRobotObstacleContact(contact, *scene))
             {
                 // First add the keys, each of which is a pair of link names, for links in contact
                 key_value_list_str << "Contact: (" << key.first << ", " << key.second << "), Vector: [";
@@ -1287,6 +1298,10 @@ public:
             }
 
             double d = contact.depth; // get depth value for readibility
+            if (std::abs(d) < 1e-6)
+            {
+                continue;
+            }
             std_msgs::msg::ColorRGBA color = interpolateContactColor(d, colors);
 
             rclcpp::Duration lifetime(1,0); // Remain for n seconds and m nanoseconds, or until replaced
@@ -1298,22 +1313,29 @@ public:
 
     void publishMarkers(visualization_msgs::msg::MarkerArray& markers)
     {
-        // Delete old markers
-        if (!marker_array_msg_.markers.empty())
+        visualization_msgs::msg::MarkerArray batch;
+        std::set<std::pair<std::string, int>> new_keys;
+        for (const auto& marker : markers.markers)
         {
-            for (auto& marker : marker_array_msg_.markers)
+            new_keys.emplace(marker.ns, marker.id);
+        }
+        for (auto marker : marker_array_msg_.markers)
+        {
+            if (new_keys.find({marker.ns, marker.id}) == new_keys.end())
             {
                 marker.action = visualization_msgs::msg::Marker::DELETE;
+                batch.markers.push_back(std::move(marker));
             }
-            marker_array_publisher_->publish(marker_array_msg_);
         }
+        batch.markers.insert(batch.markers.end(), markers.markers.begin(), markers.markers.end());
 
-        // Move new markers into marker_array_msg_
+        // Move new active markers into marker_array_msg_
         std::swap(marker_array_msg_.markers, markers.markers);
 
-        // Draw new markers (if there are any)
-        if (!marker_array_msg_.markers.empty())
-            marker_array_publisher_->publish(marker_array_msg_);
+        if (!batch.markers.empty())
+        {
+            marker_array_publisher_->publish(batch);
+        }
     }
     
 private:

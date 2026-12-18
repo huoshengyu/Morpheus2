@@ -56,7 +56,6 @@ public:
 
     // Move group names
     std::string arm_group_;
-    std::string gripper_group_;
 
     // Controller names
     std::vector<std::string> conflicting_controllers_;
@@ -84,12 +83,10 @@ public:
 
         // Declare parameters
         this->declare_parameter("arm_group", "arm");
-        this->declare_parameter("gripper_group", "gripper");
         this->declare_parameter("trajectory_controller", "scaled_joint_trajectory_controller");
 
-        // Get arm and gripper groups from ros server, if possible
+        // Get arm group from ros server, if possible
         arm_group_ = this->get_parameter("arm_group").as_string();
-        gripper_group_ = this->get_parameter("gripper_group").as_string();
         trajectory_controller_ = this->get_parameter("trajectory_controller").as_string();
         conflicting_controllers_ = {};
 
@@ -114,6 +111,15 @@ public:
 
     ~MoveToNamedTargetActionServer() override
     {
+        std::shared_ptr<moveit::planning_interface::MoveGroupInterface> mgi;
+        {
+            std::lock_guard<std::mutex> lock(mgi_init_mutex_);
+            mgi = move_group_interface_;
+        }
+        if (mgi)
+        {
+            mgi->stop();
+        }
         if (execute_thread_.joinable())
         {
             execute_thread_.join();
@@ -136,9 +142,18 @@ private:
         std::lock_guard<std::mutex> lock(mgi_init_mutex_);
         if (!move_group_interface_)
         {
-            move_group_interface_ = std::make_shared<moveit::planning_interface::MoveGroupInterface>(
-                shared_from_this(), arm_group_);
-            RCLCPP_INFO(this->get_logger(), "Move group interface initialized");
+            try
+            {
+                move_group_interface_ = std::make_shared<moveit::planning_interface::MoveGroupInterface>(
+                    shared_from_this(), arm_group_);
+                RCLCPP_INFO(this->get_logger(), "Move group interface initialized");
+            }
+            catch (const std::exception & e)
+            {
+                RCLCPP_ERROR(
+                    this->get_logger(), "Failed to initialize MoveGroupInterface: %s", e.what());
+                move_group_interface_.reset();
+            }
         }
         return static_cast<bool>(move_group_interface_);
     }
@@ -321,8 +336,11 @@ private:
             deactivate_controllers.push_back(trajectory_controller_);
         }
         const bool ok = switch_controller(conflicting_controllers_, deactivate_controllers);
-        activated_trajectory_controller_ = false;
-        conflicting_controllers_.clear();
+        if (ok)
+        {
+            activated_trajectory_controller_ = false;
+            conflicting_controllers_.clear();
+        }
         return ok;
     }
 
@@ -389,7 +407,16 @@ private:
         auto result = std::make_shared<Action::Result>();
         error_code.val = moveit_msgs::msg::MoveItErrorCodes::FAILURE;
 
-        ensure_move_group_interface();
+        if (!ensure_move_group_interface())
+        {
+            RCLCPP_ERROR(this->get_logger(), "MoveGroupInterface unavailable for named target execution");
+            if (rclcpp::ok())
+            {
+                result->error_code = error_code;
+                goal_handle->abort(result);
+            }
+            return;
+        }
 
         if (!to_trajectory_controller())
         {

@@ -115,16 +115,38 @@ SpawnerNode::~SpawnerNode() = default;
 // Initialize components which rely on shared_from_this() and thus cannot be called in the node's constructor
 std::shared_ptr<rclcpp::Node> SpawnerNode::initialize()
 {
+  if (initialized_) {
+    return shared_from_this();
+  }
+  if (!init_timer_) {
+    init_timer_ = this->create_wall_timer(
+      std::chrono::milliseconds(200),
+      std::bind(&SpawnerNode::retryInitTimerCallback, this));
+  }
+
   // Initialize PlanningSceneMonitor and PlanningSceneInterface
-  planning_scene_interface_ =
-    std::make_shared<moveit::planning_interface::PlanningSceneInterface>(std::string(
-    this->get_namespace()));
-  planning_scene_monitor_ =
-    std::make_shared<planning_scene_monitor::PlanningSceneMonitor>(shared_from_this(),
-    ROBOT_DESCRIPTION);
-  planning_scene_fake_monitor_ =
-    std::make_shared<planning_scene_monitor::PlanningSceneMonitor>(shared_from_this(),
-    ROBOT_DESCRIPTION);
+  if (!planning_scene_interface_) {
+    planning_scene_interface_ =
+      std::make_shared<moveit::planning_interface::PlanningSceneInterface>(std::string(
+      this->get_namespace()));
+  }
+  if (!planning_scene_monitor_) {
+    planning_scene_monitor_ =
+      std::make_shared<planning_scene_monitor::PlanningSceneMonitor>(shared_from_this(),
+      ROBOT_DESCRIPTION);
+  }
+  if (!planning_scene_monitor_->getRobotModel()) {
+    RCLCPP_WARN_THROTTLE(
+      this->get_logger(), *this->get_clock(), 5000,
+      "Robot model not yet loaded in SpawnerNode PlanningSceneMonitor; retrying.");
+    planning_scene_monitor_.reset();
+    return shared_from_this();
+  }
+  if (!planning_scene_fake_monitor_) {
+    planning_scene_fake_monitor_ =
+      std::make_shared<planning_scene_monitor::PlanningSceneMonitor>(shared_from_this(),
+      ROBOT_DESCRIPTION);
+  }
 
   // Start the PlanningSceneMonitor
   planning_scene_monitor_->startStateMonitor("joint_states", "attached_collision_object");
@@ -137,19 +159,44 @@ std::shared_ptr<rclcpp::Node> SpawnerNode::initialize()
   arm_group_ = this->get_parameter("arm_group").as_string();
 
   // Initialize a move group interface so objects can be attached
-  move_group_interface_ =
-    std::make_shared<moveit::planning_interface::MoveGroupInterface>(shared_from_this(),
-    arm_group_);
-  if (move_group_interface_ && !move_group_interface_->getEndEffectorLink().empty()) {
-    attach_link_ = move_group_interface_->getEndEffectorLink();
+  try {
+    move_group_interface_ =
+      std::make_shared<moveit::planning_interface::MoveGroupInterface>(shared_from_this(),
+      arm_group_);
+    if (move_group_interface_ && !move_group_interface_->getEndEffectorLink().empty()) {
+      attach_link_ = move_group_interface_->getEndEffectorLink();
+    }
+  } catch (const std::exception & e) {
+    RCLCPP_ERROR(
+      this->get_logger(), "Failed to construct MoveGroupInterface in SpawnerNode: %s", e.what());
+    move_group_interface_.reset();
+    return shared_from_this();
   }
 
   // Periodically update fake-attached collision object poses at 10 Hz
-  update_timer_ = this->create_wall_timer(
-    std::chrono::milliseconds(100),
-    std::bind(&SpawnerNode::update, this));
+  if (!update_timer_) {
+    update_timer_ = this->create_wall_timer(
+      std::chrono::milliseconds(100),
+      std::bind(&SpawnerNode::update, this));
+  }
 
+  initialized_ = true;
+  if (init_timer_) {
+    init_timer_->cancel();
+  }
   return shared_from_this();
+}
+
+void SpawnerNode::retryInitTimerCallback()
+{
+  if (!initialized_ && (++init_retry_ticks_ % 5) == 0) {
+    initialize();
+  }
+}
+
+bool SpawnerNode::isInitialized() const
+{
+  return initialized_ && planning_scene_interface_ && planning_scene_fake_monitor_;
 }
 
 moveit_msgs::msg::CollisionObject SpawnerNode::create(
@@ -222,6 +269,10 @@ void SpawnerNode::save(const moveit_msgs::msg::CollisionObject::SharedPtr & coll
 
 void SpawnerNode::spawn(const moveit_msgs::msg::CollisionObject::SharedPtr collision_object)
 {
+  if (!planning_scene_interface_ || !collision_object) {
+    RCLCPP_WARN(this->get_logger(), "spawn called before PlanningSceneInterface initialization");
+    return;
+  }
   // Debug printouts
   RCLCPP_INFO_STREAM(this->get_logger(), "Spawning object");
 
@@ -248,6 +299,10 @@ void SpawnerNode::spawn(const int & index)
 
 void SpawnerNode::despawn(const moveit_msgs::msg::CollisionObject::SharedPtr collision_object)
 {
+  if (!planning_scene_interface_ || !collision_object) {
+    RCLCPP_WARN(this->get_logger(), "despawn called before PlanningSceneInterface initialization");
+    return;
+  }
   // Debug printouts
   RCLCPP_INFO_STREAM(this->get_logger(), "Despawning object");
 
@@ -276,9 +331,17 @@ void SpawnerNode::attach(
   const moveit_msgs::msg::AttachedCollisionObject::SharedPtr & attached_collision_object,
   const std::string & link_name)
 {
+  if (!planning_scene_interface_ || !attached_collision_object) {
+    RCLCPP_WARN(this->get_logger(), "attach called before PlanningSceneInterface initialization");
+    return;
+  }
   // Debug printouts
   RCLCPP_INFO_STREAM(this->get_logger(), "Attaching object");
 
+  if (!planning_scene_interface_ || !attached_collision_object) {
+    RCLCPP_WARN(this->get_logger(), "detach called before PlanningSceneInterface initialization");
+    return;
+  }
   // Initialize new message to avoid altering the original
   moveit_msgs::msg::AttachedCollisionObject attach_object(*attached_collision_object);
   attach_object.object.header.stamp = this->now();
@@ -393,6 +456,10 @@ void SpawnerNode::detach(
   // Debug printouts
   RCLCPP_INFO_STREAM(this->get_logger(), "Detaching object");
 
+  if (!planning_scene_interface_ || !attached_collision_object) {
+    RCLCPP_WARN(this->get_logger(), "detach called before PlanningSceneInterface initialization");
+    return;
+  }
   // Initialize new message to avoid altering the original
   moveit_msgs::msg::AttachedCollisionObject detach_object(*attached_collision_object);
   detach_object.object.header.stamp = this->now();
@@ -430,6 +497,10 @@ void SpawnerNode::detach_fake(
   // Debug printouts
   RCLCPP_INFO_STREAM(this->get_logger(), "Detaching object");
 
+  if (!planning_scene_interface_ || !attached_collision_object) {
+    RCLCPP_WARN(this->get_logger(), "detach called before PlanningSceneInterface initialization");
+    return;
+  }
   // Initialize new message to avoid altering the original
   moveit_msgs::msg::AttachedCollisionObject detach_object(*attached_collision_object);
   detach_object.object.header.stamp = this->now();
@@ -461,6 +532,10 @@ void SpawnerNode::detach_fake(const int & index)
 // Publish an incoming collision object message without edits
 void SpawnerNode::publish(const moveit_msgs::msg::CollisionObject::SharedPtr & collision_object)
 {
+  if (!planning_scene_interface_ || !collision_object) {
+    RCLCPP_WARN(this->get_logger(), "publish called before PlanningSceneInterface initialization");
+    return;
+  }
   // Publish planning scene diff
   moveit_msgs::msg::PlanningScene planning_scene;
   planning_scene.world.collision_objects.push_back(*collision_object);
@@ -473,6 +548,10 @@ void SpawnerNode::publish(
   const moveit_msgs::msg::CollisionObject::SharedPtr & collision_object,
   const moveit_msgs::msg::AttachedCollisionObject::SharedPtr & attached_collision_object)
 {
+  if (!planning_scene_interface_ || !collision_object || !attached_collision_object) {
+    RCLCPP_WARN(this->get_logger(), "publish called before PlanningSceneInterface initialization");
+    return;
+  }
   // Publish planning scene diff
   moveit_msgs::msg::PlanningScene planning_scene;
   planning_scene.world.collision_objects.push_back(*collision_object);
@@ -485,6 +564,10 @@ void SpawnerNode::publish(
 void SpawnerNode::publish(
   const moveit_msgs::msg::AttachedCollisionObject::SharedPtr & attached_collision_object)
 {
+  if (!planning_scene_interface_ || !attached_collision_object) {
+    RCLCPP_WARN(this->get_logger(), "publish called before PlanningSceneInterface initialization");
+    return;
+  }
   // Publish planning scene diff
   moveit_msgs::msg::PlanningScene planning_scene;
   planning_scene.robot_state.attached_collision_objects.push_back(*attached_collision_object);
@@ -495,16 +578,21 @@ void SpawnerNode::publish(
 
 void SpawnerNode::update()
 {
+  if (!planning_scene_fake_monitor_ || !planning_scene_interface_) {
+    return;
+  }
   // Construct PlanningScene message from PlanningScene
   moveit_msgs::msg::PlanningScene planning_scene_fake_msg;
   planning_scene_monitor::LockedPlanningSceneRO(planning_scene_fake_monitor_)->getPlanningSceneMsg(
     planning_scene_fake_msg);
 
   // Repeatedly update positions of fake attached objects
+  const rclcpp::Time stamp = this->now();
   for (moveit_msgs::msg::AttachedCollisionObject attached_object :
     planning_scene_fake_msg.robot_state.attached_collision_objects)
   {
     // Respawn object to reset its position
+    attached_object.object.header.stamp = stamp;
     std::vector<moveit_msgs::msg::CollisionObject> collision_object_vector;
     collision_object_vector.push_back(attached_object.object);
     planning_scene_interface_->addCollisionObjects(collision_object_vector);
@@ -539,8 +627,15 @@ bool SpawnerNode::get_params_from_preset(
 
   try {
     mesh_path = this->get_parameter(mesh_id).as_string();
-    mesh_path = "file://" + ament_index_cpp::get_package_share_directory("morpheus_description") +
-      mesh_path;
+    if (mesh_path.rfind("file://", 0) != 0 && mesh_path.rfind("package://", 0) != 0) {
+      if (!mesh_path.empty() && mesh_path[0] == '/') {
+        mesh_path = "file://" + ament_index_cpp::get_package_share_directory(
+          "morpheus_description") + mesh_path;
+      } else {
+        mesh_path = "file://" + ament_index_cpp::get_package_share_directory(
+          "morpheus_description") + "/" + mesh_path;
+      }
+    }
 
     auto scale_vec = this->get_parameter(scale_id).as_double_array();
     if (scale_vec.size() != 3) {

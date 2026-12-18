@@ -243,3 +243,77 @@ def test_data_recorder_stops_bag_on_recording_false():
             assert node.bag_process is None
         finally:
             node.destroy_node()
+
+
+def test_log_tick_starts_bag_once_with_csv_and_infers_types():
+    orig_popen = data_recorder_mod.subprocess.Popen
+    captured_cmds = []
+
+    class _FakeBagProc:
+        pid = 999999
+        stderr = iter([])
+
+        def poll(self):
+            return None
+
+        def wait(self, timeout=None):
+            return 0
+
+        def terminate(self):
+            pass
+
+    def _fake_popen(cmd, **kwargs):
+        captured_cmds.append(list(cmd))
+        return _FakeBagProc()
+
+    data_recorder_mod.subprocess.Popen = _fake_popen
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            node = data_recorder_mod.DataRecorder(
+                node_name='test_single_bag_node',
+            )
+            try:
+                node.base_dir = tmpdir
+                node.record_csv = True
+                node.record_bag = True
+                node.current_basename = 'once_trial'
+                node.log_tick()
+                node.log_tick()
+                assert len(captured_cmds) == 1
+                assert os.path.isfile(os.path.join(tmpdir, 'once_trial.csv'))
+
+                node.get_topic_names_and_types = lambda: [
+                    ('/robot_description', ['std_msgs/msg/String']),
+                    ('/tf_static', ['tf2_msgs/msg/TFMessage']),
+                    ('/ur5e/extra', ['std_msgs/msg/String']),
+                ]
+                node._discover_all_graph_topics()
+                assert '/robot_description' not in node.recorded_topics
+                assert '/tf_static' not in node.recorded_topics
+                assert '/ur5e/extra' in node.recorded_topics
+
+                assert node._get_msg_type_for_topic('collision/yaw/yaw_distance').__name__ == 'Vector3'
+                assert node._get_msg_type_for_topic('collision/yaw/contact').__name__ == 'ContactInformation'
+                assert node._get_msg_type_for_topic('collision/contactmap/msg').__name__ == 'ContactMap'
+            finally:
+                node.bag_process = None
+                node.destroy_node()
+    finally:
+        data_recorder_mod.subprocess.Popen = orig_popen
+
+
+def test_session_manager_and_data_recorder_use_transient_local_qos():
+    mgr = session_manager_mod.SessionManager()
+    dr = data_recorder_mod.DataRecorder(node_name='test_qos_node')
+    try:
+        assert (
+            mgr.recording_pub.qos_profile.durability
+            == session_manager_mod.DurabilityPolicy.TRANSIENT_LOCAL
+        )
+        assert (
+            dr.rec_sub.qos_profile.durability
+            == data_recorder_mod.DurabilityPolicy.TRANSIENT_LOCAL
+        )
+    finally:
+        dr.destroy_node()
+        mgr.destroy_node()

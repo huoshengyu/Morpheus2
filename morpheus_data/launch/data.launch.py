@@ -40,6 +40,7 @@ def _parse_topics(raw_topics: str):
 
 def _launch_setup(context):
     use_sim_time_val = LaunchConfiguration('use_sim_time').perform(context).lower() == 'true'
+    auto_start_val = LaunchConfiguration('auto_start').perform(context).lower() == 'true'
     topics_list = _parse_topics(LaunchConfiguration('recorded_topics').perform(context))
 
     session_manager_node = Node(
@@ -53,7 +54,7 @@ def _launch_setup(context):
                 'subject_id': ParameterValue(LaunchConfiguration('subject_id'), value_type=str),
                 'task_name': ParameterValue(LaunchConfiguration('task_name'), value_type=str),
                 'trial': ParameterValue(LaunchConfiguration('trial'), value_type=int),
-                'auto_start': True,
+                'auto_start': auto_start_val,
                 'basename_topic': ParameterValue(
                     LaunchConfiguration('basename_topic'), value_type=str
                 ),
@@ -79,6 +80,7 @@ def _launch_setup(context):
                 ),
                 'record_csv': ParameterValue(LaunchConfiguration('record_csv'), value_type=bool),
                 'record_bag': ParameterValue(LaunchConfiguration('record_bag'), value_type=bool),
+                'auto_start': auto_start_val,
                 'record_all_topics': ParameterValue(
                     LaunchConfiguration('record_all_topics'), value_type=bool
                 ),
@@ -161,6 +163,11 @@ def generate_launch_description():
             'trial',
             default_value='1',
             description='Trial index number',
+        ),
+        DeclareLaunchArgument(
+            'auto_start',
+            default_value='true',
+            description='Whether recording starts active automatically',
         ),
         DeclareLaunchArgument(
             'use_sim_time',

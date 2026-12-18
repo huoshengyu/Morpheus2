@@ -17,7 +17,6 @@
 # ---------------------------------------------------------------------------
 
 import os
-import sys
 import yaml
 
 from ament_index_python.packages import get_package_share_directory
@@ -85,6 +84,14 @@ def generate_launch_description():
             name='trajectory_haptics',
             default_value='false'
         ),
+        launch.actions.DeclareLaunchArgument(
+            name='haptics_serial_port',
+            default_value='/dev/arduino'
+        ),
+        launch.actions.DeclareLaunchArgument(
+            name='haptics_mock_mode',
+            default_value='false'
+        ),
         launch_ros.actions.Node(
             package='morpheus_trajectory',
             executable='goal_vibration',
@@ -92,14 +99,13 @@ def generate_launch_description():
             namespace=launch.substitutions.LaunchConfiguration('namespace'),
             output='screen',
             parameters=[
-                yaml_params,
                 {
-                    'goal/name_vector': ParameterValue(
-                        launch.substitutions.LaunchConfiguration('goal_name_vector'), value_type=str)
-                },
-                {
-                    'goal/trajectory_name': ParameterValue(
-                        launch.substitutions.LaunchConfiguration('trajectory_name'), value_type=str)
+                    'serial_port': ParameterValue(
+                        launch.substitutions.LaunchConfiguration('haptics_serial_port'),
+                        value_type=str),
+                    'mock_mode': ParameterValue(
+                        launch.substitutions.LaunchConfiguration('haptics_mock_mode'),
+                        value_type=bool),
                 }
             ],
             condition=launch.conditions.IfCondition(

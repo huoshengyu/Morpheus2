@@ -54,6 +54,11 @@ public:
   ~SpawnerNode();
 
   std::shared_ptr<rclcpp::Node> initialize();
+  void retryInitTimerCallback();
+
+  rclcpp::TimerBase::SharedPtr init_timer_;
+  bool initialized_{false};
+  int init_retry_ticks_{0};
 
   std::shared_ptr<planning_scene_monitor::PlanningSceneMonitor> planning_scene_monitor_;
   std::shared_ptr<moveit::planning_interface::MoveGroupInterface> move_group_interface_;
@@ -127,6 +132,7 @@ public:
     const moveit_msgs::msg::AttachedCollisionObject::SharedPtr & attached_collision_object);
 
   void update();
+  bool isInitialized() const;
   bool get_params_from_preset(
     const std::string &, std::string &, Eigen::Vector3d &,
     Eigen::Vector3d &, Eigen::Quaterniond &);
