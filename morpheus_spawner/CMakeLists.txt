@@ -43,8 +43,6 @@ find_package(morpheus_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
-find_package(rclcpp_action REQUIRED)
-find_package(rclcpp_lifecycle REQUIRED)
 find_package(tf2_eigen REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(geometric_shapes REQUIRED)
@@ -74,27 +72,13 @@ ament_target_dependencies(spawner
   rclcpp
 )
 
-add_executable(test_spawner test/test_spawner.cpp)
-target_link_libraries(test_spawner spawner_node)
-ament_target_dependencies(test_spawner
-  rclcpp
-  std_msgs
-  tf2_eigen
-  tf2_geometry_msgs
-  geometric_shapes
-  ament_index_cpp
-  moveit_ros_planning_interface
-  moveit_ros_planning
-  morpheus_msgs
-)
-
 install(TARGETS spawner_node
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 
-install(TARGETS spawner test_spawner
+install(TARGETS spawner
   DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -113,6 +97,20 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_spawner_unit test/test_spawner_unit.cpp)
   target_link_libraries(test_spawner_unit spawner_node)
+
+  add_executable(test_spawner test/test_spawner.cpp)
+  target_link_libraries(test_spawner spawner_node)
+  ament_target_dependencies(test_spawner
+    rclcpp
+    std_msgs
+    tf2_eigen
+    tf2_geometry_msgs
+    geometric_shapes
+    ament_index_cpp
+    moveit_ros_planning_interface
+    moveit_ros_planning
+    morpheus_msgs
+  )
 
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights

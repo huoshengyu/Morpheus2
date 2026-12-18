@@ -71,15 +71,15 @@ int main(int argc, char ** argv)
     spawner_node->spawn(static_cast<int>(spawner_node->attached_collision_object_vector_.size() -
       1));
   }
-  if (mode == "despawn") {
+  if (mode == "despawn" && !spawner_node->attached_collision_object_vector_.empty()) {
     spawner_node->despawn(static_cast<int>(spawner_node->attached_collision_object_vector_.size() -
       1));
   }
-  if (mode == "attach") {
+  if (mode == "attach" && !spawner_node->attached_collision_object_vector_.empty()) {
     spawner_node->attach(static_cast<int>(spawner_node->attached_collision_object_vector_.size() -
       1));
   }
-  if (mode == "detach") {
+  if (mode == "detach" && !spawner_node->attached_collision_object_vector_.empty()) {
     spawner_node->detach(static_cast<int>(spawner_node->attached_collision_object_vector_.size() -
       1));
   }

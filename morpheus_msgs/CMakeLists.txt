@@ -47,7 +47,6 @@ find_package(builtin_interfaces REQUIRED)
 ## Declare message files
 set(msg_files
   "msg/ContactMap.msg"
-  "msg/Float64Vector.msg"
   "msg/StringPair.msg"
   "msg/ArmJoy.msg"
 )
@@ -58,7 +57,6 @@ set(srv_files
   "srv/SpawnerPresetService.srv"
   "srv/AttacherMsgService.srv"
   "srv/AttacherIndexService.srv"
-  "srv/TwistConverter.srv"
 )
 
 ## Declare action files

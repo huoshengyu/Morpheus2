@@ -42,6 +42,7 @@ def _write_sample_csv(path):
         writer.writerow([
             'timestamp',
             'ur5e_joint_states',
+            'ur5e_joy',
             'ur5e_collision_torques',
             'ur5e_ee_pose',
             'ur5e_collision_nearest_distance',
@@ -49,6 +50,7 @@ def _write_sample_csv(path):
         writer.writerow([
             '100.0000',
             'pos:[0.0000;-1.5700]|eff:[0.0000;0.1000]',
+            'axes:[0.1000;-0.2000]|btns:[0;1]',
             'pos:[]|eff:[0.5000;-1.2000]',
             '0.1000;0.2000;0.3000;0.0000;0.0000;0.0000;1.0000',
             '0.1200',
@@ -56,6 +58,7 @@ def _write_sample_csv(path):
         writer.writerow([
             '100.0500',
             'pos:[0.0500;-1.5000]|eff:[0.0000;0.2000]',
+            'axes:[0.2000;-0.1000]|btns:[0;0]',
             'pos:[]|eff:[0.3000;-0.8000]',
             '0.1200;0.2100;0.3100;0.0000;0.0000;0.0000;1.0000',
             '0.0900',
@@ -63,6 +66,7 @@ def _write_sample_csv(path):
         writer.writerow([
             '100.1000',
             'pos:[0.1000;-1.4500]|eff:[0.0000;0.3000]',
+            'axes:[0.0000;0.0000]|btns:[0;0]',
             'pos:[]|eff:[0.1000;-0.4000]',
             '0.1400;0.2200;0.3200;0.0000;0.0000;0.0000;1.0000',
             '0.0700',
@@ -81,6 +85,9 @@ def test_python_analysis_reads_and_plots_headlessly():
         assert abs(analyzer.timestamps[-1] - 0.1) < 1e-6
         _, eff = analyzer._parse_joint_state_cell(analyzer.rows[0]['ur5e_collision_torques'])
         assert eff == [0.5, -1.2]
+        axes, btns = analyzer._parse_joy_cell(analyzer.rows[0]['ur5e_joy'])
+        assert axes == [0.1, -0.2]
+        assert btns == [0, 1]
         analyzer.plot(save=False, show=False)
 
 
@@ -101,5 +108,5 @@ def test_cpp_analysis_node_generates_summary():
         with open(out_csv, 'r', newline='') as f:
             content = f.read()
         assert 'row_count,3' in content
-        assert 'column_count,5' in content
+        assert 'column_count,6' in content
         assert 'ur5e_ee_pose,3' in content

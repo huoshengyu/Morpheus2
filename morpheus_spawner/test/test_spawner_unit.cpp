@@ -85,3 +85,19 @@ TEST_F(SpawnerUnitTest, InvalidAttacherQueueIdDoesNotThrow)
   msg->operation = 0;
   EXPECT_NO_THROW(node->attacher_index_subscription_callback(msg));
 }
+
+TEST_F(SpawnerUnitTest, UninitializedCallbacksAreSafe)
+{
+  auto node = std::make_shared<SpawnerNode>();
+  auto obj = std::make_shared<moveit_msgs::msg::CollisionObject>();
+  auto attached = std::make_shared<moveit_msgs::msg::AttachedCollisionObject>();
+  EXPECT_FALSE(node->isInitialized());
+  EXPECT_NO_THROW(node->spawn(obj));
+  EXPECT_NO_THROW(node->despawn(obj));
+  EXPECT_NO_THROW(node->attach(attached, "tool0"));
+  EXPECT_NO_THROW(node->detach(attached));
+  EXPECT_NO_THROW(node->publish(obj));
+  EXPECT_NO_THROW(node->publish(attached));
+  EXPECT_NO_THROW(node->publish(obj, attached));
+  EXPECT_NO_THROW(node->update());
+}

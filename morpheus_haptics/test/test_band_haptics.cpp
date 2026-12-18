@@ -37,6 +37,8 @@ TEST(BandHapticsTest, MapsLinksToThreeGroups)
   EXPECT_EQ(classifyBandLink("upper_arm_link", "obstacle"), '3');
   EXPECT_EQ(classifyBandLink("shoulder_link", "obstacle"), '3');
   EXPECT_EQ(classifyBandLink("base_link", "obstacle"), '3');
+  EXPECT_EQ(classifyBandLink("robotiq_85_base_link", "obstacle"), '1');
+  EXPECT_EQ(classifyBandLink("onrobot_rg2_base_link", "obstacle"), '1');
 }
 
 TEST(BandHapticsTest, ProximityDecoupledFromNormalXAndControlsFrequency)

@@ -22,6 +22,7 @@ from geometry_msgs.msg import TransformStamped, Twist
 from morpheus_teleop.frame_utils import rearrange_command, transform_command
 from morpheus_teleop.joy_utils import bm, bm_xbox360, button_mappings
 from morpheus_teleop.joy_utils import joy_msg_to_dict, load_button_mappings
+from morpheus_teleop.key_to_joy import build_key_mapping
 from morpheus_teleop.utils import twist_to_wrench
 import numpy as np
 from sensor_msgs.msg import Joy
@@ -129,3 +130,14 @@ def test_button_mappings_yaml_profiles_and_aliases():
     assert bm['EE_Y_DEC'] == (1, 5)
     assert bm_xbox360['EE_Y_INC'] == (1, 2)
     assert bm_xbox360['EE_ROLL'] == (1, 3)
+
+
+def test_key_to_joy_mapping_tracks_button_mappings_yaml():
+    """Verify key_to_joy builds gamepad and xbox360 keybinds from shared YAML."""
+    kb_gamepad = build_key_mapping('gamepad')
+    kb_xbox = build_key_mapping('xbox360')
+    assert kb_gamepad['0'] == [0, 4, 1]
+    assert kb_gamepad['q'] == [1, 4, 1]
+    assert kb_xbox['q'] == [1, 2, -1.0]
+    assert kb_xbox['o'] == [1, 5, -1.0]
+    assert kb_xbox['j'] == [1, 3, 1]

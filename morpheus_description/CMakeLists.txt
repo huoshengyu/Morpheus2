@@ -45,9 +45,11 @@ ament_export_dependencies(ament_cmake)
 
 if(BUILD_TESTING)
   find_package(ament_cmake_lint_cmake REQUIRED)
+  find_package(ament_cmake_pytest REQUIRED)
   find_package(ament_cmake_xmllint REQUIRED)
   ament_lint_cmake()
   ament_xmllint()
+  ament_add_pytest_test(test_xacro test/test_xacro.py)
 endif()
 
 ament_package()
