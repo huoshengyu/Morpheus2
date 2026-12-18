@@ -226,6 +226,7 @@ def launch_setup(context):
         name="rviz2",
         output="log",
         arguments=["-d", rviz_config_file],
+        parameters=[{"use_sim_time": use_sim_time_bool}],
     )
 
     trajectory_until_node = Node(
@@ -284,11 +285,14 @@ def launch_setup(context):
         "cartesian_force_controller",
         "cartesian_motion_controller",
     ]
-    if activate_joint_controller.perform(context) == "true":
-        controllers_active.append(initial_joint_controller.perform(context))
-        controllers_inactive.remove(initial_joint_controller.perform(context))
+    if activate_joint_controller.perform(context).lower() == "true":
+        init_ctrl = initial_joint_controller.perform(context)
+        if init_ctrl not in controllers_active:
+            controllers_active.append(init_ctrl)
+        if init_ctrl in controllers_inactive:
+            controllers_inactive.remove(init_ctrl)
 
-    if use_mock_hardware.perform(context) == "true":
+    if use_mock_hardware.perform(context).lower() == "true":
         for hw_only_ctrl in (
             "io_and_status_controller",
             "speed_scaling_state_broadcaster",
@@ -701,7 +705,7 @@ def generate_launch_description():
     declared_arguments.append(
         DeclareLaunchArgument(
             "reverse_ip",
-            default_value="192.168.1.103",
+            default_value="0.0.0.0",
             description="IP that will be used for the robot controller to communicate back to the driver.",
         )
     )

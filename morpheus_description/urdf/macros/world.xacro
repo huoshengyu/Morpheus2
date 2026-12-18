@@ -28,7 +28,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
       <visual>
         <origin rpy="0 0 0" xyz="0 0 0"/>
         <geometry>
-          <box size="5 5 0"/>
+          <box size="5 5 0.02"/>
         </geometry>
         <material name="ground_white">
           <color rgba="1 1 1 0.5"/>
@@ -37,7 +37,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
       <collision>
         <origin rpy="0 0 0" xyz="0 0 0"/>
         <geometry>
-          <box size="5 5 0"/>
+          <box size="5 5 0.02"/>
         </geometry>
       </collision>
     </link>

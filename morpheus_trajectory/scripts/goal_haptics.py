@@ -48,6 +48,7 @@ class GoalHaptics(Node):
         self.declare_parameter('rate_hz', 20.0)
         self.declare_parameter('goal_pose', [0.35, 0.20, 0.40, 0.0, 0.0, 0.0, 1.0])
         self.declare_parameter('goal_weights', [1.0, 1.0, 1.0, 0.2, 0.2, 0.2, 0.2])
+        self.declare_parameter('toggle_button', 7)  # Default: L-stick press (avoids SLEEP_POSE=4)
 
         joy_feedback_topic = self.get_parameter('joy_feedback_topic').value
         goal_haptics_topic = self.get_parameter('goal_haptics_topic').value
@@ -58,6 +59,7 @@ class GoalHaptics(Node):
         rate_hz = self.get_parameter('rate_hz').value
         self.goal_pose = list(self.get_parameter('goal_pose').value)
         self.goal_weights = list(self.get_parameter('goal_weights').value)
+        self.toggle_button = int(self.get_parameter('toggle_button').value)
 
         self.joy_feedback_pub = self.create_publisher(
             sensor_msgs.msg.JoyFeedbackArray, joy_feedback_topic, 10
@@ -75,6 +77,7 @@ class GoalHaptics(Node):
         self.joy_msg = None
         self.joy_msg_mutex = Lock()
         self.on = True
+        self._off_zero_sent = False
         self.already_toggled = False
 
         self.tf_buffer = Buffer()
@@ -131,7 +134,17 @@ class GoalHaptics(Node):
         rumble.type = sensor_msgs.msg.JoyFeedback.TYPE_RUMBLE
         rumble.id = 0
 
-        if not self.on or self.cost < 0.02:
+        if not self.on:
+            if not self._off_zero_sent:
+                rumble.intensity = 0.0
+                feedback_arr.array = [rumble]
+                self.joy_feedback_pub.publish(feedback_arr)
+                self.goal_haptics_pub.publish(feedback_arr)
+                self._off_zero_sent = True
+            return
+
+        self._off_zero_sent = False
+        if self.cost < 0.02:
             rumble.intensity = 0.0
         else:
             rumble.intensity = float(np.clip(self.cost * 2.0, 0.0, 1.0))
@@ -142,13 +155,19 @@ class GoalHaptics(Node):
 
     def loop_once(self):
         with self.joy_msg_mutex:
-            if self.joy_msg and len(self.joy_msg.buttons) > 4:
-                share_pressed = (self.joy_msg.buttons[4] == 1)
-                if share_pressed and not self.already_toggled:
+            if (
+                self.toggle_button >= 0
+                and self.joy_msg
+                and len(self.joy_msg.buttons) > self.toggle_button
+            ):
+                toggle_pressed = (self.joy_msg.buttons[self.toggle_button] == 1)
+                if toggle_pressed and not self.already_toggled:
                     self.already_toggled = True
                     self.on = not self.on
+                    if self.on:
+                        self._off_zero_sent = False
                     self.get_logger().info(f"Haptic feedback toggled: {'ON' if self.on else 'OFF'}")
-                elif not share_pressed:
+                elif not toggle_pressed:
                     self.already_toggled = False
 
         self.update()

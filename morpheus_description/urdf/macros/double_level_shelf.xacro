@@ -40,7 +40,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     <xacro:shelf
         x="0"
         y="0"
-        z="0"
+        z="${scale * 12}"
         R="0"
         P="0"
         Y="0"

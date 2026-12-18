@@ -36,7 +36,7 @@ class TeleopBase(Node):
     def __init__(self, node_name):
         super().__init__(node_name)
 
-    def publish(self, rotated_axes, msg):
+    def publish(self, *args, **kwargs):
         raise NotImplementedError
 
     def update(self, msg):

@@ -59,6 +59,7 @@ public:
     std::mutex joint_state_mutex_;
 
     rclcpp::TimerBase::SharedPtr watchdog_timer_;
+    int64_t watchdog_timeout_ms_{250};
     std::chrono::steady_clock::time_point last_contact_steady_{std::chrono::steady_clock::now()};
     std::mutex io_mutex_;
     bool is_active_{false};
@@ -111,6 +112,7 @@ public:
         this->declare_parameter("silent_on_axial", false);
         this->declare_parameter("axial_fallback_duty_pct", 50);
         this->declare_parameter("group_angle_offsets_deg", std::vector<double>{0.0, 0.0, 0.0});
+        this->declare_parameter("watchdog_timeout_ms", 250);
 
         port_name_ = this->get_parameter("serial_port").as_string();
         baud_rate_ = this->get_parameter("baud_rate").as_int();
@@ -133,6 +135,7 @@ public:
         band_cfg_.min_radial_norm = this->get_parameter("min_radial_norm").as_double();
         band_cfg_.silent_on_axial = this->get_parameter("silent_on_axial").as_bool();
         band_cfg_.axial_fallback_duty_pct = static_cast<int>(this->get_parameter("axial_fallback_duty_pct").as_int());
+        watchdog_timeout_ms_ = std::max<int64_t>(50, this->get_parameter("watchdog_timeout_ms").as_int());
         auto offsets = this->get_parameter("group_angle_offsets_deg").as_double_array();
         for (size_t i = 0; i < std::min<size_t>(3, offsets.size()); ++i)
         {
@@ -290,7 +293,7 @@ private:
     bool writeSerialBytes(const std::string& payload)
     {
         size_t total_written = 0;
-        const int max_attempts = 5;
+        const int max_attempts = 20;
         int attempts = 0;
         while (total_written < payload.size() && attempts < max_attempts)
         {
@@ -298,6 +301,7 @@ private:
             if (n > 0)
             {
                 total_written += static_cast<size_t>(n);
+                attempts = 0;
             }
             else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
             {
@@ -343,7 +347,7 @@ private:
     {
         std::lock_guard<std::mutex> lock(io_mutex_);
         const auto elapsed = std::chrono::steady_clock::now() - last_contact_steady_;
-        if (is_active_ && elapsed > std::chrono::milliseconds(150))
+        if (is_active_ && elapsed > std::chrono::milliseconds(watchdog_timeout_ms_))
         {
             sendStopCommandLocked();
         }
@@ -355,7 +359,8 @@ private:
             auto has = [&](const std::string& pattern) {
                 return link.find(pattern) != std::string::npos;
             };
-            if (has("gripper") || has("tool0") || has("wrist_3") || has("ee_gripper") || has("finger"))
+            if (has("gripper") || has("tool0") || has("wrist_3") || has("ee_gripper") ||
+                has("finger") || has("robotiq") || has("onrobot") || has("rg2") || has("rg6"))
             {
                 out = '1';
                 return true;
@@ -370,7 +375,7 @@ private:
                 out = '3';
                 return true;
             }
-            if (has("shoulder") || has("base") || has("waist"))
+            if (has("shoulder") || has("base_link") || has("waist"))
             {
                 out = '4';
                 return true;
@@ -511,8 +516,8 @@ private:
             else
             {
                 char send_char = classifyLink(link1, link2);
-                // Keep directional magnitude non-zero at exact contact (depth == 0) or penetration (depth < 0)
-                float effective_depth = std::max(0.01f, static_cast<float>(msg.depth));
+                // Keep directional magnitude inside [0.01, 0.07]m matching morpheus_haptic_driver.ino bounds
+                float effective_depth = std::clamp(static_cast<float>(msg.depth), 0.01f, 0.07f);
                 float distancex = static_cast<float>(msg.normal.x) * effective_depth;
                 float distancey = static_cast<float>(msg.normal.y) * effective_depth;
                 float distancez = static_cast<float>(msg.normal.z) * effective_depth;
@@ -520,9 +525,6 @@ private:
             }
 
             std::lock_guard<std::mutex> lock(io_mutex_);
-            last_contact_steady_ = std::chrono::steady_clock::now();
-            is_active_ = true;
-
             if (!mock_mode_ && serial_port_ >= 0)
             {
                 if (!writeSerialBytes(full_msg))
@@ -530,6 +532,7 @@ private:
                     const int saved_errno = errno;
                     RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
                                          "Serial write incomplete or failed (%s)", strerror(saved_errno));
+                    return;
                 }
             }
             else
@@ -539,6 +542,8 @@ private:
                                      link1.c_str(), link2.c_str(), msg.depth,
                                      full_msg.substr(0, full_msg.size() - 1).c_str());
             }
+            last_contact_steady_ = std::chrono::steady_clock::now();
+            is_active_ = true;
         }
         else
         {

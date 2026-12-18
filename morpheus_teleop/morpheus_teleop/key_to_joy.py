@@ -21,6 +21,7 @@
 # Standard Library Imports
 from threading import Lock
 
+from morpheus_teleop.joy_utils import bm, button_mappings
 # Keyboard Input Imports
 try:
     from pynput import keyboard
@@ -32,63 +33,78 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 import sensor_msgs.msg
 
-# ROS2 Joy controller button mappings
-# https://github.com/ros-drivers/joystick_drivers/blob/ros2/joy/README.md
-# 'key':[i,j] where i,j select input channel [buttons, axes][i][j]
-# Buttons:      [X/A, O/B, S/X, T/Y, Share, Xbox/PS, Menu, Lstick, Rstick, LB, RB, Dpad U, D, L, R]
-# Axes:         [-Lstick x, Lstick y, -Rstick x, Rstick y, LT, RT]
-button_mapping = {
-    # Keyboard Input    Gamepad Input       UR5e Output         Interbotix Output
-    # Buttons:  [X/A, O/B, S/X, T/Y, Share, Xbox/PS, Menu, Lstick, Rstick, LB, RB, Dpad U, D, L, R]
-    '1': [0, 0, 1],      # X/Down            Close gripper       Gripper PWM decrease
-    '2': [0, 1, 1],      # O/Right           Open gripper        Open gripper
-    '3': [0, 2, 1],      # S/Left                                Close gripper
-    '4': [0, 3, 1],      # T/Up                                  Gripper PWM increase
-    '0': [0, 4, 1],      # Share             Controller haptics  Sleep pose
-    '=': [0, 5, 1],      # PS4               Frame change        Torque enable
-    '-': [0, 6, 1],      # Menu              Home pose           Home pose
-    'x': [0, 7, 1],      # Lstick press      Prev waypoint       Prev waypoint
-    ',': [0, 8, 1],      # Rstick press      Next waypoint       Next waypoint
-    'e': [0, 9, 1],      # LB                Translate up        Pan left
-    'u': [0, 10, 1],     # RB                Roll right          Pan right
-    't': [0, 11, 1],     # Dpad up                               Speed up
-    'g': [0, 12, 1],     # Dpad down                             Speed down
-    'f': [0, 13, 1],     # Dpad left                             Speed coarse
-    'h': [0, 14, 1],     # Dpad right                            Speed fine
-    # Axes:     [-Lstick x, Lstick y, -Rstick x, Rstick y, LT, RT]
-    'a': [1, 0, 1],      # Lstick left       Translate left      Translate forward
-    'd': [1, 0, -1],     # Lstick right      Translate right     Translate back
-    'w': [1, 1, 1],      # Lstick up         Translate forward   Translate up
-    's': [1, 1, -1],     # Lstick down       Translate backward  Translate down
-    'j': [1, 2, 1],      # Rstick left       Yaw left            Roll left
-    'l': [1, 2, -1],     # Rstick right      Yaw right           Roll right
-    'i': [1, 3, 1],      # Rstick up         Pitch up            Pitch up
-    'k': [1, 3, -1],     # Rstick down       Pitch down          Pitch down
-    'q': [1, 4, 1],      # LT                Translate down      Rotate left
-    'o': [1, 5, 1],      # RT                Roll left           Rotate right
-}
+
+_KEY_ACTION_MAP = [
+    ('1', 'GRIPPER_PWM_DEC', 1),
+    ('2', 'GRIPPER_OPEN', 1),
+    ('3', 'GRIPPER_PWM_INC', 1),
+    ('4', 'GRIPPER_CLOSE', 1),
+    ('0', 'SLEEP_POSE', 1),
+    ('=', 'FRAME_SWAP', 1),
+    ('-', 'HOME_POSE', 1),
+    ('x', 'FLIP_EE_X', 1),
+    (',', 'FLIP_EE_ROLL', 1),
+    ('e', 'WAIST_CCW', 1),
+    ('u', 'WAIST_CW', 1),
+    ('t', 'SPEED_INC', 1),
+    ('g', 'SPEED_DEC', 1),
+    ('f', 'SPEED_COARSE', 1),
+    ('h', 'SPEED_FINE', 1),
+    ('a', 'EE_X', 1),
+    ('d', 'EE_X', -1),
+    ('w', 'EE_Z', 1),
+    ('s', 'EE_Z', -1),
+    ('j', 'EE_ROLL', 1),
+    ('l', 'EE_ROLL', -1),
+    ('i', 'EE_PITCH', 1),
+    ('k', 'EE_PITCH', -1),
+    ('q', 'EE_Y_INC', 1),
+    ('o', 'EE_Y_DEC', 1),
+]
+
+
+def build_key_mapping(controller: str = 'gamepad'):
+    """Build keyboard key -> [kind, index, value] mapping from button_mappings.yaml."""
+    active_bm = button_mappings.get(controller, bm)
+    is_xbox360 = controller == 'xbox360'
+    keybinds = {}
+    for key, action, active_val in _KEY_ACTION_MAP:
+        kind, idx = active_bm[action]
+        val = active_val
+        if is_xbox360 and kind == 1 and action in ('EE_Y_INC', 'EE_Y_DEC'):
+            val = -1.0
+        keybinds[key] = [kind, idx, val]
+    return keybinds
 
 
 class KeyToJoy(Node):
+    """Keyboard-to-Joy emulator using shared button_mappings.yaml."""
+
     def __init__(self):
         super().__init__('key_to_joy')
 
-        self.joy_pub = self.create_publisher(sensor_msgs.msg.Joy, 'joy', 5)
+        controller = self.declare_parameter('controller', 'gamepad').value
+        joy_topic = self.declare_parameter('joy_topic', 'joy').value
+        self.joy_pub = self.create_publisher(sensor_msgs.msg.Joy, joy_topic, 5)
         self.joy = sensor_msgs.msg.Joy()
 
-        # Set controller type
-        controller = self.declare_parameter('controller', 'gamepad').value
-        self.keybinds = button_mapping
+        self.keybinds = build_key_mapping(controller)
         self.get_logger().info('Key to Joy using controller ' + controller + '.')
 
-        # Keep a record of what keys should be when not pressed
+        max_btn_idx = max((v[1] for v in self.keybinds.values() if v[0] == 0), default=20)
+        max_axis_idx = max((v[1] for v in self.keybinds.values() if v[0] == 1), default=7)
+        num_axes = max(8, max_axis_idx + 1)
+        num_buttons = max(21, max_btn_idx + 1)
+
+        self._default_axes = [0.0] * num_axes
         if controller == 'xbox360':
-            # Triggers should be 1 when unpressed
-            self._default_axes = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0]
-        else:
-            # Triggers should be 0 when unpressed
-            self._default_axes = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-        self._default_buttons = [0] * 21  # Need 21 buttons to accommodate arbitrary controllers
+            # Triggers rest at +1.0 when unpressed
+            active_bm = button_mappings.get('xbox360', bm)
+            for action in ('EE_Y_INC', 'EE_Y_DEC'):
+                _, trig_idx = active_bm[action]
+                if 0 <= trig_idx < num_axes:
+                    self._default_axes[trig_idx] = 1.0
+        self._default_buttons = [0] * num_buttons
         # Initialize joystick values as native Python lists for ROS 2 Jazzy rosidl type checks
         self.joy.axes = list(self._default_axes)
         self.joy.buttons = list(self._default_buttons)

@@ -66,7 +66,8 @@ inline char classifyBandLink(const std::string& link1, const std::string& link2)
       return link.find(pattern) != std::string::npos;
     };
     if (has("gripper") || has("tool0") || has("ee_gripper") ||
-        has("finger") || has("wrist"))
+        has("finger") || has("wrist") || has("robotiq") ||
+        has("onrobot") || has("rg2") || has("rg6"))
     {
       out = '1';
       return true;
@@ -76,7 +77,7 @@ inline char classifyBandLink(const std::string& link1, const std::string& link2)
       out = '2';
       return true;
     }
-    if (has("upper_arm") || has("shoulder") || has("base") || has("waist"))
+    if (has("upper_arm") || has("shoulder") || has("base_link") || has("waist"))
     {
       out = '3';
       return true;

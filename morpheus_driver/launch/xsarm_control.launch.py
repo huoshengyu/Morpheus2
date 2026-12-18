@@ -260,9 +260,9 @@ def launch_setup(context, *args, **kwargs):
         '-r cartesian_motion_controller/target_frame:=target_frame',
         '-r cartesian_compliance_controller/target_frame:=target_frame',
         '-r cartesian_compliance_controller/target_wrench:=target_wrench',
-        '-r cartesian_compliance_controller/ft_sensor_wrench:=ft_sensor_wrench',
+        '-r cartesian_compliance_controller/ft_sensor_wrench:=ft_data',
         '-r cartesian_force_controller/target_wrench:=target_wrench',
-        '-r cartesian_force_controller/ft_sensor_wrench:=ft_sensor_wrench',
+        '-r cartesian_force_controller/ft_sensor_wrench:=ft_data',
         '-r motion_control_handle/target_frame:=target_frame',
     ]:
         cartesian_ros_args.extend(['--controller-ros-args', remap])
@@ -305,6 +305,10 @@ def launch_setup(context, *args, **kwargs):
     )
     nodes_to_start.append(spawn_inactive_controllers_node)
 
+    robot_name_str = robot_name_launch_arg.perform(context).strip('/')
+    world_frame = f'{robot_name_str}/base_link' if robot_name_str else 'base_link'
+    ee_frame = f'{robot_name_str}/ee_gripper_link' if robot_name_str else 'ee_gripper_link'
+
     ee_pose_node = Node(
         package='morpheus_driver',
         executable='ee_pose_publisher.py',
@@ -313,8 +317,8 @@ def launch_setup(context, *args, **kwargs):
         output='screen',
         parameters=[
             {
-                'world_frame': [robot_name_launch_arg, '/base_link'],
-                'ee_frame': [robot_name_launch_arg, '/ee_gripper_link'],
+                'world_frame': world_frame,
+                'ee_frame': ee_frame,
                 'publish_rate_hz': 50.0,
                 'pose_topic': 'ee_pose',
                 'use_sim_time': use_sim_time_param,

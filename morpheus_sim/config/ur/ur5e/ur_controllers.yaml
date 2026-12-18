@@ -229,7 +229,7 @@ cartesian_compliance_controller:
 
     solver:
         error_scale: 0.5
-        iterations: 1
+        iterations: 10
 
     pd_gains:
         trans_x: {p: 0.05, d: 0.005}

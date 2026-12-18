@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 # ---------------------------------------------------------------------------
 # Morpheus2: ROS2 control and feedback for manual teleoperation research
 # Copyright (C) 2026 Brian Huo
@@ -14,6 +15,7 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
+#!/usr/bin/env python3
 # ---------------------------------------------------------------------------
 
 
@@ -22,7 +24,6 @@ import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 from rclpy.executors import ExternalShutdownException
-import time
 from gello.robots.robotiq_gripper import RobotiqGripper
 
 
@@ -54,8 +55,6 @@ class RobotiqSocketController(Node, RobotiqGripper):
         
         # Parameters for gripper control
         self.declare_parameter('gripper_command_topic', 'gripper_command')
-        self.declare_parameter('joint_state_topic', 'joint_states')
-        self.declare_parameter('gripper_joint', 'gripper_joint')
     
     def _gripper_command_callback(self, msg: JointState) -> None:
         """Handle incoming gripper command messages."""
@@ -91,11 +90,16 @@ def main(args=None):
     try:
         rclpy.init(args=args)
         gripper = RobotiqSocketController()
-        gripper.connect(
-            hostname=gripper.get_parameter('robot_ip').value,
-            port=int(gripper.get_parameter('robot_port').value),
-        )
-        gripper.activate()
+        robot_ip = gripper.get_parameter('robot_ip').value
+        robot_port = int(gripper.get_parameter('robot_port').value)
+        try:
+            gripper.connect(hostname=robot_ip, port=robot_port)
+            gripper.activate()
+        except Exception as exc:
+            gripper.get_logger().error(
+                f'Failed to connect/activate Robotiq gripper at {robot_ip}:{robot_port}: {exc}'
+            )
+            return
         rclpy.spin(gripper)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass

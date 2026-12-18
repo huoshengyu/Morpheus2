@@ -47,6 +47,36 @@ def generate_launch_description():
             default_value='false',
             description='Launch MoveIt Servo (requires forward_position_controller).',
         ),
+        DeclareLaunchArgument(
+            'namespace',
+            default_value='',
+            description='Optional ROS namespace for Gazebo simulation and MoveIt nodes.',
+        ),
+        DeclareLaunchArgument(
+            'tf_prefix',
+            default_value='',
+            description='Prefix for robot links and joints.',
+        ),
+        DeclareLaunchArgument(
+            'use_sim_time',
+            default_value='true',
+            description='Use simulation clock in MoveIt and simulation nodes.',
+        ),
+        DeclareLaunchArgument(
+            'gazebo_gui',
+            default_value='true',
+            description='Launch Gazebo GUI window.',
+        ),
+        DeclareLaunchArgument(
+            'world_file',
+            default_value='empty.sdf',
+            description='Gazebo world file.',
+        ),
+        DeclareLaunchArgument(
+            'launch_rviz',
+            default_value='true',
+            description='Launch RViz with MoveIt.',
+        ),
     ]
 
     morpheus_sim_pkg_path = FindPackageShare('morpheus_sim')
@@ -68,6 +98,10 @@ def generate_launch_description():
         launch_arguments=[
             ('ur_type', LaunchConfiguration('ur_type')),
             ('ee_type', LaunchConfiguration('ee_type')),
+            ('namespace', LaunchConfiguration('namespace')),
+            ('tf_prefix', LaunchConfiguration('tf_prefix')),
+            ('gazebo_gui', LaunchConfiguration('gazebo_gui')),
+            ('world_file', LaunchConfiguration('world_file')),
             ('controllers_file', controllers_file),
             ('initial_joint_controller', LaunchConfiguration('initial_joint_controller')),
         ],
@@ -77,12 +111,13 @@ def generate_launch_description():
         PythonLaunchDescriptionSource([moveit_launch_file]),
         launch_arguments=[
             ('ur_type', LaunchConfiguration('ur_type')),
-            ('robot_name', ''),
+            ('robot_name', LaunchConfiguration('namespace')),
+            ('tf_prefix', LaunchConfiguration('tf_prefix')),
             ('ee_type', LaunchConfiguration('ee_type')),
             ('launch_servo', LaunchConfiguration('launch_servo')),
             ('use_gazebo', 'true'),
-            ('use_sim_time', 'true'),
-            ('launch_rviz', 'true'),
+            ('use_sim_time', LaunchConfiguration('use_sim_time')),
+            ('launch_rviz', LaunchConfiguration('launch_rviz')),
         ],
     )
 

@@ -123,7 +123,7 @@ class GripperActionController(Node):
         
         # Print commands
         self.get_logger().debug(
-            f'Moving to {position:.3f} with velocity={velocity:.4f}mm/s ({velocity_factor*100:.0f}%), '
+            f'Moving to {position:.3f} with velocity={velocity:.4f}m/s ({velocity_factor*100:.0f}%), '
             f'effort={effort:.1f}N ({effort_factor*100:.0f}%)'
         )
         
@@ -163,16 +163,14 @@ class GripperActionController(Node):
         """Send goal to action server asynchronously."""
         if self.waiting_for_result:
             self.get_logger().warn('Already waiting for a result, cannot send new goal')
-            return
+            return None
         if wait_for_result:
             self.waiting_for_result = True
 
         if not self._action_client.server_is_ready():
-            self.get_logger().warn_throttle(
-                self.get_clock(), 2.0,
-                f'Action server {self.action_name} unavailable; dropping goal'
-            ) if hasattr(self.get_logger(), 'warn_throttle') else self.get_logger().warn(
-                f'Action server {self.action_name} unavailable; dropping goal'
+            self.get_logger().warn(
+                f'Action server {self.action_name} unavailable; dropping goal',
+                throttle_duration_sec=2.0,
             )
             self.waiting_for_result = False
             return None
@@ -210,7 +208,7 @@ class GripperActionController(Node):
             result = future.result().result
             self.get_logger().debug(
                 f'Goal completed | Position: {np.array2string(np.array(result.state.position), precision=3)} | '
-                f'Velocity: {np.array2string(np.array(result.state.velocity), precision=3)}mm/s | '
+                f'Velocity: {np.array2string(np.array(result.state.velocity), precision=3)}m/s | '
                 f'Effort: {np.array2string(np.array(result.state.effort), precision=1)}N | '
                 f'Stalled: {result.stalled} | '
                 f'Reached goal: {result.reached_goal}'
@@ -228,7 +226,7 @@ class GripperActionController(Node):
         try:
             self.get_logger().debug(
                 f'Feedback: Position={np.array2string(np.array(feedback.state.position), precision=3)} | '
-                f'Velocity={np.array2string(np.array(feedback.state.velocity), precision=3)}mm/s | '
+                f'Velocity={np.array2string(np.array(feedback.state.velocity), precision=3)}m/s | '
                 f'Effort={np.array2string(np.array(feedback.state.effort), precision=1)}N'
             )
         except Exception as e:            
@@ -295,7 +293,11 @@ class GripperActionController(Node):
     
     def _cancel_done_callback(self, future):
         """Handle cancel response."""
-        cancel_response = future.result()
+        try:
+            cancel_response = future.result()
+        except Exception as e:
+            self.get_logger().warn(f'Cancel request failed: {e}')
+            return
         if cancel_response.return_code == 0:  # CancelResponse.ERROR_NONE
             self.get_logger().debug('Goal cancelled successfully')
         else:

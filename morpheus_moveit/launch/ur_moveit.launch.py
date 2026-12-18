@@ -104,6 +104,11 @@ def declare_arguments():
             description="Select joint_trajectory_controller as default in Gazebo.",
         ),
         DeclareLaunchArgument(
+            "trajectory_controller",
+            default_value="",
+            description="Optional override for default MoveIt trajectory controller.",
+        ),
+        DeclareLaunchArgument(
             'robot_name',
             default_value=LaunchConfiguration('ur_type'),
             description='Name / namespace of the robot',
@@ -153,6 +158,11 @@ def launch_setup(context):
     cfg_dir = "ur5e"
     if (moveit_share / "config" / ur_type_str / "kinematics.yaml").is_file():
         cfg_dir = ur_type_str
+    elif ur_type_str != "ur5e":
+        print(
+            f"[ur_moveit] No config directory for '{ur_type_str}'; "
+            "falling back to 'ur5e' MoveIt configs."
+        )
 
     # 1. Build MoveIt Configurations
     moveit_config_builder = (
@@ -185,8 +195,8 @@ def launch_setup(context):
                     if ompl_defaults.is_file():
                         with open(ompl_defaults, "r") as f:
                             pdata.update(yaml.safe_load(f) or {})
-                except Exception:
-                    pass
+                except Exception as exc:
+                    print(f"[ur_moveit] Failed to load ompl_defaults.yaml: {exc}")
             planning_pipelines_override[pname] = pdata
     if pipeline_names:
         planning_pipelines_override["planning_pipelines"] = pipeline_names
@@ -208,13 +218,15 @@ def launch_setup(context):
     controllers_yaml = load_yaml("morpheus_moveit", f"config/{cfg_dir}/moveit_controllers.yaml") or {}
     mgr_cfg = dict(controllers_yaml.get("moveit_simple_controller_manager", {}))
     ctrl_names = list(mgr_cfg.get("controller_names", ["scaled_joint_trajectory_controller", "joint_trajectory_controller"]))
+    traj_ctrl_override = LaunchConfiguration("trajectory_controller").perform(context).strip()
+    default_traj_ctrl = traj_ctrl_override or (
+        "joint_trajectory_controller" if use_mock_or_gz else "scaled_joint_trajectory_controller"
+    )
     for arm_ctrl in ("scaled_joint_trajectory_controller", "joint_trajectory_controller"):
         if arm_ctrl in mgr_cfg:
             mgr_cfg[arm_ctrl] = dict(mgr_cfg[arm_ctrl])
             mgr_cfg[arm_ctrl]["joints"] = [f"{tf_prefix_str}{j}" for j in mgr_cfg[arm_ctrl]["joints"]]
-            mgr_cfg[arm_ctrl]["default"] = (
-                (arm_ctrl == "joint_trajectory_controller") if use_mock_or_gz else (arm_ctrl == "scaled_joint_trajectory_controller")
-            )
+            mgr_cfg[arm_ctrl]["default"] = arm_ctrl == default_traj_ctrl
     if ee_str == "robotiq":
         ctrl_names.append("robotiq_gripper_controller")
         mgr_cfg["robotiq_gripper_controller"] = {

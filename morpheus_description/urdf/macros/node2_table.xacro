@@ -27,18 +27,18 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
     <xacro:include filename="$(find morpheus_description)/urdf/macros/hab_table.xacro" />
     <xacro:hab_table
-      prefix=""
-      parent="world"
-      scale="1"
+      prefix="${prefix}"
+      parent="${parent}"
+      scale="${scale}"
     >
       <xacro:insert_block name="origin" />
     </xacro:hab_table>
     
     <xacro:include filename="$(find morpheus_description)/urdf/macros/node2.xacro" />
     <xacro:node2
-      prefix=""
+      prefix="${prefix}"
       parent="${prefix}hab_table"
-      scale="1"
+      scale="${scale}"
     >
       <origin 
         xyz="

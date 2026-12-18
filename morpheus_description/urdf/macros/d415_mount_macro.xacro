@@ -67,7 +67,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
         <xacro:arg name="use_nominal_extrinsics" default="true" />
         <xacro:arg name="add_plug" default="false" />
         <xacro:arg name="use_mesh" default="true" />
-        <xacro:sensor_d415 parent="${prefix}d415_mount_link"
+        <xacro:sensor_d415 parent="${prefix}d415_mount_link" name="${prefix}camera"
             use_nominal_extrinsics="$(arg use_nominal_extrinsics)" add_plug="$(arg add_plug)"
             use_mesh="$(arg use_mesh)">
             <origin xyz="0 ${-0.023/2 + 0.0575} ${0.01 + 0.005}" rpy="0 ${-pi/2} ${-pi/2}" />

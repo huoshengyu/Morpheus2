@@ -45,7 +45,13 @@ def launch_setup(context):
             'end_effector': end_effector,
             'launch_joy_node': LaunchConfiguration('launch_joy_node'),
             'device_id': LaunchConfiguration('device_id'),
+            'device_name': LaunchConfiguration('device_name'),
             'deadzone': LaunchConfiguration('deadzone'),
+            'joy_topic': LaunchConfiguration('joy_topic'),
+            'twist_topic': LaunchConfiguration('twist_topic'),
+            'wrench_topic': LaunchConfiguration('wrench_topic'),
+            'pose_topic': LaunchConfiguration('pose_topic'),
+            'gripper_topic': LaunchConfiguration('gripper_topic'),
         }.items()
     )
 
@@ -68,6 +74,11 @@ def generate_launch_description():
             name='device_id',
             default_value='0',
             description='Joystick device index',
+        ),
+        DeclareLaunchArgument(
+            name='device_name',
+            default_value='',
+            description='Optional joystick device name',
         ),
         DeclareLaunchArgument(
             name='deadzone',
@@ -93,6 +104,26 @@ def generate_launch_description():
             name='end_effector',
             default_value='tool0',
             description='End effector frame id',
+        ),
+        DeclareLaunchArgument(
+            name='joy_topic',
+            default_value='joy',
+        ),
+        DeclareLaunchArgument(
+            name='twist_topic',
+            default_value='target_twist',
+        ),
+        DeclareLaunchArgument(
+            name='wrench_topic',
+            default_value='target_wrench',
+        ),
+        DeclareLaunchArgument(
+            name='pose_topic',
+            default_value='target_frame',
+        ),
+        DeclareLaunchArgument(
+            name='gripper_topic',
+            default_value='gripper_command',
         ),
         OpaqueFunction(function=launch_setup),
     ])

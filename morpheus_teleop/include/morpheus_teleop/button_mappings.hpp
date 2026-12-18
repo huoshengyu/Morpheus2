@@ -52,7 +52,12 @@ inline std::map<std::string, int> parse_index_section(const YAML::Node & section
     return result;
   }
   for (const auto & kv : section) {
-    result[kv.first.as<std::string>()] = kv.second.as<int>();
+    const int idx = kv.second.as<int>();
+    if (idx < 0) {
+      throw std::runtime_error(
+        "Negative mapping index for key '" + kv.first.as<std::string>() + "'");
+    }
+    result[kv.first.as<std::string>()] = idx;
   }
   return result;
 }

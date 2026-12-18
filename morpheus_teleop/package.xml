@@ -34,11 +34,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   <depend>std_msgs</depend>
   <depend>sensor_msgs</depend>
   <depend>geometry_msgs</depend>
-  <depend>moveit_msgs</depend>
   <depend>morpheus_msgs</depend>
   <depend>tf2_ros</depend>
   <depend>trajectory_msgs</depend>
-  <depend>control_msgs</depend>
   <depend>python3-numpy</depend>
   <depend>yaml_cpp_vendor</depend>
   <exec_depend>ament_index_python</exec_depend>

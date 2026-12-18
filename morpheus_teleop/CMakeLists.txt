@@ -36,26 +36,12 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
 find_package(ament_index_cpp REQUIRED)
-find_package(rclpy REQUIRED)
-find_package(rclcpp REQUIRED)
-find_package(joy REQUIRED)
-find_package(std_msgs REQUIRED)
-find_package(sensor_msgs REQUIRED)
-find_package(geometry_msgs REQUIRED)
-find_package(morpheus_msgs REQUIRED)
 find_package(yaml_cpp_vendor REQUIRED)
 find_package(yaml-cpp REQUIRED)
 set(THIS_PACKAGE_INCLUDE_DEPENDS
   ament_cmake
   ament_cmake_python
   ament_index_cpp
-  rclpy
-  rclcpp
-  joy
-  std_msgs
-  sensor_msgs
-  geometry_msgs
-  morpheus_msgs
   yaml_cpp_vendor
   yaml-cpp
 )

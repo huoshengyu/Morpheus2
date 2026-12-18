@@ -21,7 +21,7 @@ import rclpy
 from rclpy.node import Node
 from rclpy.time import Time
 from geometry_msgs.msg import PoseStamped
-import tf2_ros
+from tf2_ros import TransformException
 from tf2_ros.buffer import Buffer
 from tf2_ros.transform_listener import TransformListener
 
@@ -80,7 +80,7 @@ class EEPosePublisher(Node):
             msg.pose.orientation.w = rot.w
 
             self.pose_pub.publish(msg)
-        except Exception as exc:
+        except TransformException as exc:
             self.get_logger().debug(
                 f"TF lookup {self.world_frame} -> {self.ee_frame} pending: {exc}",
                 throttle_duration_sec=5.0,

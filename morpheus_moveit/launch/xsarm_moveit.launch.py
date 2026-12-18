@@ -185,8 +185,9 @@ def launch_setup(context):
                 f'external_srdf_loc:={LaunchConfiguration("external_srdf_loc").perform(context)}',
             ], text=True)
         except Exception as e:
-            print(f'[xsarm_moveit] Failed to expand SRDF xacro for {robot_model}: {e}')
-            srdf_xml = ''
+            raise RuntimeError(
+                f'[xsarm_moveit] Failed to expand SRDF xacro for {robot_model}: {e}'
+            ) from e
 
     robot_description_semantic = {'robot_description_semantic': srdf_xml}
 

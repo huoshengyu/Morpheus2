@@ -40,6 +40,21 @@ def generate_launch_description():
             default_value='tool0',
             description='End effector frame for goal haptics'
         ),
+        DeclareLaunchArgument(
+            name='toggle_button',
+            default_value='7',
+            description='Joy button index toggling goal haptics (default: 7 = L-stick press)'
+        ),
+        DeclareLaunchArgument(
+            name='goal_pose',
+            default_value='[0.35, 0.20, 0.40, 0.0, 0.0, 0.0, 1.0]',
+            description='Target goal pose [x, y, z, qx, qy, qz, qw]'
+        ),
+        DeclareLaunchArgument(
+            name='goal_weights',
+            default_value='[1.0, 1.0, 1.0, 0.2, 0.2, 0.2, 0.2]',
+            description='Target cost weights for position and orientation'
+        ),
         Node(
             package='morpheus_trajectory',
             executable='goal_haptics.py',
@@ -49,6 +64,9 @@ def generate_launch_description():
             parameters=[
                 {'world_frame': ParameterValue(LaunchConfiguration('world_frame'), value_type=str)},
                 {'ee_frame': ParameterValue(LaunchConfiguration('ee_frame'), value_type=str)},
+                {'toggle_button': ParameterValue(LaunchConfiguration('toggle_button'), value_type=int)},
+                {'goal_pose': ParameterValue(LaunchConfiguration('goal_pose'), value_type=list[float])},
+                {'goal_weights': ParameterValue(LaunchConfiguration('goal_weights'), value_type=list[float])},
             ]
         ),
     ])

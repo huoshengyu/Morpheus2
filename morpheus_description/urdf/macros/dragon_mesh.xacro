@@ -52,7 +52,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
         <joint name="${prefix}dragon_simple_joint" type="fixed">
             <parent link="${parent}" />
-            <child link="${prefix}dragon_simple" />
+            <child link="${prefix}dragon_mesh" />
             <xacro:insert_block name="origin" />
         </joint>
 

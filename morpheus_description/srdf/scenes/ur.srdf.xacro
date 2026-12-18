@@ -23,8 +23,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   <xacro:arg name="name" default="ur"/>
   <xacro:arg name="prefix" default=""/>
 
-  <xacro:include filename="$(find ur_moveit_config)/srdf/ur_macro.srdf.xacro"/>
+  <xacro:include filename="$(find morpheus_description)/srdf/macros/ur_macro.srdf.xacro"/>
 
-  <xacro:ur_srdf/>
+  <xacro:ur_srdf prefix="$(arg prefix)"/>
 
 </robot>

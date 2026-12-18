@@ -83,6 +83,10 @@ class TeleopTwist(TeleopBase):
         self._move_to_named_target_response_future = Future()
         self._move_to_named_target_result_future = Future()
         self._waiting = False
+        self._waiting_since = None
+        self.named_target_timeout_sec = float(
+            self.declare_parameter('named_target_timeout_sec', 60.0).value
+        )
 
         # Listen for robot state
         self.tf_buffer = Buffer()
@@ -106,6 +110,7 @@ class TeleopTwist(TeleopBase):
         self.gripper_command.velocity = [0.0]  # m/s
         self.gripper_command.effort = [0.0]  # N
         self.gripper_step = float(self.declare_parameter('gripper_step', 0.05).value)
+        self._last_gripper_update_time = self.get_clock().now()
         self._last_gripper_pub_time = self.get_clock().now()
         self._last_gripper_pub_pos = None
         self._last_update_time = None
@@ -156,9 +161,22 @@ class TeleopTwist(TeleopBase):
 
     def update(self, joy_msg: Joy) -> None:
         try:
+            now = self.get_clock().now()
+            # Unstick waiting flag if action server hangs or dies after goal acceptance
+            if self._waiting and self._waiting_since is not None:
+                elapsed_wait = (now - self._waiting_since).nanoseconds * 1e-9
+                if elapsed_wait > self.named_target_timeout_sec:
+                    self.get_logger().warn(
+                        f'Named target action timed out after {elapsed_wait:.1f}s; '
+                        'resuming teleop.'
+                    )
+                    self._waiting = False
+                    self._waiting_since = None
             # If waiting on an action to complete, do nothing
             if self._waiting:
                 return
+            self.update_input_dict(joy_msg)
+            self.update_gripper()
             # Keep constant scaling step (self.dt) matching pose/wrench comment above
             # instead of scaling dynamically with joy callback interval.
             # Get the latest transform from the end effector to the base frame
@@ -167,10 +185,15 @@ class TeleopTwist(TeleopBase):
                 source_frame=self.end_effector,
                 time=Time())
             if tf is None:
+                self.get_logger().warn(
+                    f'TF unavailable ({self.frame_id} -> {self.end_effector}); '
+                    'skipping twist/wrench/pose publish.',
+                    throttle_duration_sec=5.0,
+                )
+                self.publish_non_tf_commands()
                 return
             self.tf_stamped = tf
             # Update commands
-            self.update_input_dict(joy_msg)
             self.update_frame()
             self.update_buffer_list()
             self.update_command()
@@ -180,7 +203,6 @@ class TeleopTwist(TeleopBase):
             # since the target pose is calculated each step from the tf transform
             # and not based on the previous target pose
             self.update_pose()
-            self.update_gripper()
             self.publish()
         except Exception as e:
             self.get_logger().warn(f'Exception in update for teleop_twist: {e}')
@@ -289,35 +311,32 @@ class TeleopTwist(TeleopBase):
 
     def update_gripper(self) -> None:
         """Update incremental gripper command based on open/close button inputs."""
+        now = self.get_clock().now()
+        elapsed_s = min(max((now - self._last_gripper_update_time).nanoseconds * 1e-9, 0.0), 0.2)
+        self._last_gripper_update_time = now
+        dt_scale = (elapsed_s / self.dt) if self.dt > 0.0 and elapsed_s > 0.0 else 1.0
+
         gripper_command = JointState()
         gripper_command.name = ['gripper_joint']
         # 1 = closed, 0 = open
         raw_delta = self.input_dict['GRIPPER_CLOSE'] - self.input_dict['GRIPPER_OPEN']
-        gripper_delta = raw_delta * self.gripper_step
+        gripper_delta = raw_delta * self.gripper_step * dt_scale
         new_pos = float(np.clip(self.gripper_command.position[0] + gripper_delta, 0.0, 1.0))
         gripper_command.position = [new_pos]
         gripper_command.velocity = [0.05]  # m/s
         gripper_command.effort = [5]  # N
         self.gripper_command = gripper_command
 
-    def publish(self) -> None:
-        # If waiting on an action goal response or result, skip duplicate goal triggers
-        if self._waiting:
-            return
-
-        # If menu/share button is pressed, move to named target
+    def _handle_named_targets_and_gripper(self) -> bool:
+        """Handle named-target triggers and throttled gripper publishing."""
         home_target = 'Home' if self.arm_group == 'interbotix_arm' else 'home'
         sleep_target = 'Sleep' if self.arm_group == 'interbotix_arm' else 'up'
         if self.input_dict['HOME_POSE'] == 1:
             if self.move_to_named_target(home_target):
-                return
+                return True
         elif self.input_dict['SLEEP_POSE'] == 1:
             if self.move_to_named_target(sleep_target):
-                return
-
-        self.twist_pub.publish(self.twist_stamped)
-        self.wrench_pub.publish(self.wrench_stamped)
-        self.pose_pub.publish(self.pose_stamped)
+                return True
 
         now = self.get_clock().now()
         curr_pos = self.gripper_command.position[0]
@@ -328,6 +347,22 @@ class TeleopTwist(TeleopBase):
             self.gripper_pub.publish(self.gripper_command)
             self._last_gripper_pub_pos = curr_pos
             self._last_gripper_pub_time = now
+        return False
+
+    def publish_non_tf_commands(self) -> None:
+        """Publish named targets and gripper commands when TF is unavailable."""
+        if not self._waiting:
+            self._handle_named_targets_and_gripper()
+
+    def publish(self) -> None:
+        """Publish teleop twist, wrench, pose, gripper, and named-target goals."""
+        if self._waiting:
+            return
+        if self._handle_named_targets_and_gripper():
+            return
+        self.twist_pub.publish(self.twist_stamped)
+        self.wrench_pub.publish(self.wrench_stamped)
+        self.pose_pub.publish(self.pose_stamped)
 
     def get_transform(
         self, target_frame=None, source_frame=None, time=Time(), timeout=Duration(seconds=0)
@@ -374,6 +409,7 @@ class TeleopTwist(TeleopBase):
 
         # Send goal to action server and mark waiting immediately to prevent duplicates
         self._waiting = True
+        self._waiting_since = self.get_clock().now()
         self._move_to_named_target_response_future = (
             self._move_to_named_target_action_client.send_goal_async(goal_msg)
         )
@@ -389,10 +425,12 @@ class TeleopTwist(TeleopBase):
         except Exception as e:
             self.get_logger().warn(f'Move to named target goal request failed: {e}')
             self._waiting = False
+            self._waiting_since = None
             return
         if not goal_handle.accepted:
             self.get_logger().info('Move to named target rejected')
             self._waiting = False
+            self._waiting_since = None
             return
         self.get_logger().info('Move to named target accepted')
         self._waiting = True
@@ -417,6 +455,7 @@ class TeleopTwist(TeleopBase):
             self.get_logger().warn(f'Move to named target result error: {e}')
         finally:
             self._waiting = False
+            self._waiting_since = None
 
     def _joy_callback(self, msg) -> None:
         # Retrieve joy_msg and store a safe copy

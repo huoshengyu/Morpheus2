@@ -285,6 +285,7 @@ def launch_setup(context):
                 'silent_on_axial': silent_on_axial,
                 'contact_topic': haptics_contact_topic,
                 'joint_state_topic': 'joint_states',
+                'use_sim_time': LaunchConfiguration('use_sim_time'),
             }.items(),
         )
         control_nodes.append(haptics_node)
@@ -302,6 +303,7 @@ def launch_setup(context):
             launch_arguments={
                 'namespace': robot_name,
                 'recorded_topics': "['joint_states', 'joy', 'collision/torques', 'ee_pose']",
+                'use_sim_time': LaunchConfiguration('use_sim_time'),
             }.items(),
         )
         control_nodes.append(data_node)
@@ -345,12 +347,12 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'frame_id',
-            default_value=PathJoinSubstitution([LaunchConfiguration('robot_name'), 'base_link']),
+            default_value=[LaunchConfiguration('robot_name'), '/base_link'],
             description='Reference frame for control commands',
         ),
         DeclareLaunchArgument(
             'end_effector',
-            default_value=PathJoinSubstitution([LaunchConfiguration('robot_name'), 'ee_gripper_link']),
+            default_value=[LaunchConfiguration('robot_name'), '/ee_gripper_link'],
             description='End effector link frame name',
         ),
         DeclareLaunchArgument(

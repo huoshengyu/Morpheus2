@@ -30,7 +30,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
         <visual>
             <origin rpy="0 0 0" xyz="0 0 0"/>
             <geometry>
-                <mesh filename="file://$(find morpheus_description)/meshes/visual/test_block_1.stl" scale="${scale} ${scale} ${scale}"/>
+                <mesh filename="file://$(find morpheus_description)/meshes/visual/Test_Block_1.STL" scale="${scale} ${scale} ${scale}"/>
             </geometry>
             <material name="grey">
                 <color rgba="0.3 0.3 0.3 1" />
@@ -39,7 +39,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
         <collision>
             <origin rpy="0 0 0" xyz="0 0 0" />
             <geometry>
-                <mesh filename="file://$(find morpheus_description)/meshes/collision/test_block_1.stl" scale="${scale} ${scale} ${scale}"/>
+                <mesh filename="file://$(find morpheus_description)/meshes/collision/Test_Block_1.STL" scale="${scale} ${scale} ${scale}"/>
             </geometry>
         </collision>
     </link>

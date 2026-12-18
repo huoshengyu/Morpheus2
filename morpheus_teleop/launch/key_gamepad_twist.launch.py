@@ -26,9 +26,11 @@ from launch_ros.substitutions import FindPackageShare
 def launch_setup(context):
     namespace = LaunchConfiguration('namespace')
     use_sim_time = LaunchConfiguration('use_sim_time')
+    controller_type = LaunchConfiguration('controller_type')
     frame_id = LaunchConfiguration('frame_id')
     arm_group = LaunchConfiguration('arm_group')
     end_effector = LaunchConfiguration('end_effector')
+    joy_topic = LaunchConfiguration('joy_topic')
 
     gamepad_twist = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -38,11 +40,17 @@ def launch_setup(context):
         ),
         launch_arguments={
             'namespace': namespace,
+            'controller_type': controller_type,
             'use_sim_time': use_sim_time,
             'launch_joy_node': 'false',
             'frame_id': frame_id,
             'arm_group': arm_group,
             'end_effector': end_effector,
+            'joy_topic': joy_topic,
+            'twist_topic': LaunchConfiguration('twist_topic'),
+            'wrench_topic': LaunchConfiguration('wrench_topic'),
+            'pose_topic': LaunchConfiguration('pose_topic'),
+            'gripper_topic': LaunchConfiguration('gripper_topic'),
         }.items()
     )
 
@@ -55,6 +63,8 @@ def launch_setup(context):
         launch_arguments={
             'namespace': namespace,
             'use_sim_time': use_sim_time,
+            'controller': controller_type,
+            'joy_topic': joy_topic,
         }.items()
     )
 
@@ -66,6 +76,10 @@ def generate_launch_description():
         DeclareLaunchArgument(
             name='namespace',
             default_value='',
+        ),
+        DeclareLaunchArgument(
+            name='controller_type',
+            default_value='gamepad',
         ),
         DeclareLaunchArgument(
             name='use_sim_time',
@@ -86,6 +100,26 @@ def generate_launch_description():
             name='end_effector',
             default_value='tool0',
             description='End effector frame id',
+        ),
+        DeclareLaunchArgument(
+            name='joy_topic',
+            default_value='joy',
+        ),
+        DeclareLaunchArgument(
+            name='twist_topic',
+            default_value='target_twist',
+        ),
+        DeclareLaunchArgument(
+            name='wrench_topic',
+            default_value='target_wrench',
+        ),
+        DeclareLaunchArgument(
+            name='pose_topic',
+            default_value='target_frame',
+        ),
+        DeclareLaunchArgument(
+            name='gripper_topic',
+            default_value='gripper_command',
         ),
     ]
 

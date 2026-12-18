@@ -74,6 +74,8 @@ def launch_setup(context):
     tf_prefix_str = tf_prefix.perform(context)
     if frame_id == "base_link" and tf_prefix_str:
         frame_id = f"{tf_prefix_str}base_link"
+    end_effector_link = "gripper_tcp" if ee_str == "onrobot" else "tool0"
+    end_effector = f"{tf_prefix_str}{end_effector_link}" if tf_prefix_str else end_effector_link
     initial_joint_controller = (
         "forward_position_controller"
         if controller in ["leader_follower", "factr"]
@@ -128,6 +130,7 @@ def launch_setup(context):
                     "use_sim_time": use_sim_time,
                     "arm_group": arm_group,
                     "frame_id": frame_id,
+                    "end_effector": end_effector,
                 }.items(),
             )
         )
@@ -144,6 +147,7 @@ def launch_setup(context):
                     "use_sim_time": use_sim_time,
                     "arm_group": arm_group,
                     "frame_id": frame_id,
+                    "end_effector": end_effector,
                 }.items(),
             )
         )
@@ -159,6 +163,7 @@ def launch_setup(context):
                     "use_sim_time": use_sim_time,
                     "arm_group": arm_group,
                     "frame_id": frame_id,
+                    "end_effector": end_effector,
                 }.items(),
             )
         )
@@ -174,6 +179,7 @@ def launch_setup(context):
                     "use_sim_time": use_sim_time,
                     "arm_group": arm_group,
                     "frame_id": frame_id,
+                    "end_effector": end_effector,
                 }.items(),
             )
         )
@@ -220,6 +226,7 @@ def launch_setup(context):
                 "robot_name": robot_name,
                 "tf_prefix": tf_prefix,
                 "ee_type": ee_type,
+                "trajectory_controller": traj_ctrl_name,
                 "use_mock_hardware": use_mock_hardware,
                 "launch_rviz": "false",
                 "use_sim_time": use_sim_time,
@@ -292,6 +299,7 @@ def launch_setup(context):
                 "silent_on_axial": silent_on_axial,
                 "contact_topic": haptics_contact_topic,
                 "joint_state_topic": "joint_states",
+                "use_sim_time": use_sim_time,
             }.items(),
         )
         control_nodes.append(haptics_node)
@@ -316,6 +324,7 @@ def launch_setup(context):
             launch_arguments={
                 "namespace": robot_name,
                 "recorded_topics": "['joint_states', 'joy', 'collision/torques', 'ee_pose']",
+                "use_sim_time": use_sim_time,
             }.items(),
         )
         nodes_to_start.append(data_node)

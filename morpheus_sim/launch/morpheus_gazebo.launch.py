@@ -16,6 +16,10 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # ---------------------------------------------------------------------------
 
+import os
+import tempfile
+
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.substitutions import (
@@ -28,6 +32,72 @@ from launch.substitutions import (
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
+import yaml
+
+
+def _resolve_kinematics_params(context, ur_type_str: str, ee_type_str: str):
+    explicit = LaunchConfiguration('kinematics_params_file').perform(context).strip()
+    if explicit:
+        return explicit
+    if ur_type_str == 'ur5e' and ee_type_str in ('robotiq', 'onrobot'):
+        desc_share = get_package_share_directory('morpheus_description')
+        fname = f'ur_{ee_type_str}_calibration.yaml'
+        candidate = os.path.join(desc_share, 'config', 'ur5e', fname)
+        if os.path.isfile(candidate):
+            return candidate
+    return PathJoinSubstitution(
+        [FindPackageShare('ur_description'), 'config', ur_type_str, 'default_kinematics.yaml']
+    )
+
+
+def _prefix_controllers_yaml(controllers_path: str, prefix: str) -> str:
+    if not prefix:
+        return controllers_path
+    with open(controllers_path, 'r', encoding='utf-8') as f:
+        data = yaml.safe_load(f) or {}
+
+    ur_joints = [
+        'shoulder_pan_joint',
+        'shoulder_lift_joint',
+        'elbow_joint',
+        'wrist_1_joint',
+        'wrist_2_joint',
+        'wrist_3_joint',
+    ]
+    link_keys = {
+        'end_effector_link',
+        'robot_base_link',
+        'ft_sensor_ref_link',
+        'compliance_ref_link',
+    }
+
+    def _rewrite(obj):
+        if isinstance(obj, dict):
+            out = {}
+            for k, v in obj.items():
+                if k in link_keys and isinstance(v, str) and not v.startswith(prefix):
+                    out[k] = prefix + v
+                elif k == 'joint' and isinstance(v, str) and not v.startswith(prefix):
+                    out[k] = prefix + v
+                else:
+                    out[k] = _rewrite(v)
+            return out
+        if isinstance(obj, list):
+            return [
+                prefix + item
+                if isinstance(item, str)
+                and any(item == j for j in ur_joints)
+                and not item.startswith(prefix)
+                else _rewrite(item)
+                for item in obj
+            ]
+        return obj
+
+    rewritten = _rewrite(data)
+    fd, tmp_path = tempfile.mkstemp(prefix='morpheus_gz_ctrl_', suffix='.yaml')
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        yaml.safe_dump(rewritten, f, sort_keys=False)
+    return tmp_path
 
 
 def launch_setup(context):
@@ -44,12 +114,15 @@ def launch_setup(context):
     safety_limits = LaunchConfiguration('safety_limits')
     safety_pos_margin = LaunchConfiguration('safety_pos_margin')
     safety_k_position = LaunchConfiguration('safety_k_position')
-    kinematics_params_file = LaunchConfiguration('kinematics_params_file')
+    kinematics_params_file = _resolve_kinematics_params(
+        context, ur_type.perform(context).strip(), ee_type.perform(context).strip()
+    )
     physical_params_file = LaunchConfiguration('physical_params_file')
     visual_params_file = LaunchConfiguration('visual_params_file')
     joint_limit_params_file = LaunchConfiguration('joint_limit_params_file')
     description_file = LaunchConfiguration('description_file')
     tf_prefix = LaunchConfiguration('tf_prefix')
+    tf_prefix_str = tf_prefix.perform(context)
     use_mock_hardware = LaunchConfiguration('use_mock_hardware')
     mock_sensor_commands = LaunchConfiguration('mock_sensor_commands')
     headless_mode = LaunchConfiguration('headless_mode')
@@ -70,13 +143,19 @@ def launch_setup(context):
 
     gazebo_gui = LaunchConfiguration('gazebo_gui')
     world_file = LaunchConfiguration('world_file')
-    controllers_file = LaunchConfiguration('controllers_file')
+    controllers_file_str = _prefix_controllers_yaml(
+        LaunchConfiguration('controllers_file').perform(context), tf_prefix_str
+    )
     initial_joint_controller_str = (
         LaunchConfiguration('initial_joint_controller').perform(context).strip()
     )
     namespace_str = LaunchConfiguration('namespace').perform(context).strip('/')
     cm_name = f'/{namespace_str}/controller_manager' if namespace_str else '/controller_manager'
     node_ns = namespace_str if namespace_str else None
+    robot_desc_topic = (
+        f'/{namespace_str}/robot_description' if namespace_str else 'robot_description'
+    )
+    gz_model_name = namespace_str or ur_type.perform(context).strip() or 'ur'
 
     script_filename = PathJoinSubstitution(
         [
@@ -192,7 +271,7 @@ def launch_setup(context):
             ee_type,
             ' ',
             'simulation_controllers:=',
-            controllers_file,
+            controllers_file_str,
             ' ',
             'ros_namespace:=',
             namespace_str,
@@ -224,6 +303,7 @@ def launch_setup(context):
 
     arm_controllers = [
         'joint_trajectory_controller',
+        'scaled_joint_trajectory_controller',
         'forward_position_controller',
         'cartesian_motion_controller',
         'cartesian_force_controller',
@@ -249,10 +329,10 @@ def launch_setup(context):
         executable='create',
         output='screen',
         arguments=[
-            '-string',
-            robot_description_content,
+            '-topic',
+            robot_desc_topic,
             '-name',
-            'ur',
+            gz_model_name,
             '-allow_renaming',
             'true',
         ],
@@ -396,14 +476,7 @@ def generate_launch_description():
     declared_arguments.append(
         DeclareLaunchArgument(
             'kinematics_params_file',
-            default_value=PathJoinSubstitution(
-                [
-                    FindPackageShare('morpheus_description'),
-                    'config',
-                    LaunchConfiguration('ur_type'),
-                    'ur_robotiq_calibration.yaml',
-                ]
-            ),
+            default_value='',
             description='The calibration configuration of the actual robot used.',
         )
     )
@@ -636,6 +709,14 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'initial_joint_controller',
             default_value='joint_trajectory_controller',
+            choices=[
+                'joint_trajectory_controller',
+                'scaled_joint_trajectory_controller',
+                'forward_position_controller',
+                'cartesian_motion_controller',
+                'cartesian_force_controller',
+                'cartesian_compliance_controller',
+            ],
             description='Initial active arm controller spawned in Gazebo.',
         )
     )

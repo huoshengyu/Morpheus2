@@ -28,7 +28,6 @@ This script demonstrates how to:
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from morpheus_driver.gripper_action_controller import GripperActionController
-import time
 
 class OnRobotGripperController(GripperActionController):
     """Controls the OnRobot RG2-FT gripper."""
@@ -48,7 +47,7 @@ class OnRobotGripperController(GripperActionController):
         self.declare_parameter('action_name', self.action_name)
         self.declare_parameter('gripper_command_topic', 'gripper_command')
         self.declare_parameter('joint_state_topic', 'joint_states')
-        self.declare_parameter('gripper_joint', 'gripper_joint')
+        self.declare_parameter('gripper_joint', 'finger_width')
     
     def _wait_for_action_server(self):
         """Wait briefly for the action server to be available at startup."""

@@ -61,14 +61,16 @@ def launch_setup(context):
     else:
         ur_type_str = ur_type.perform(context)
         ee_str = ee_type.perform(context)
-        calib_name = "ur_onrobot_calibration.yaml" if ee_str == "onrobot" else "ur_robotiq_calibration.yaml"
-        morpheus_calib = os.path.join(
-            get_package_share_directory("morpheus_description"),
-            "config",
-            ur_type_str,
-            calib_name,
-        )
-        if os.path.isfile(morpheus_calib):
+        morpheus_calib = ""
+        if ee_str in ("onrobot", "robotiq"):
+            calib_name = f"ur_{ee_str}_calibration.yaml"
+            morpheus_calib = os.path.join(
+                get_package_share_directory("morpheus_description"),
+                "config",
+                ur_type_str,
+                calib_name,
+            )
+        if morpheus_calib and os.path.isfile(morpheus_calib):
             kinematics_params_file = morpheus_calib
         else:
             kinematics_params_file = os.path.join(
@@ -475,7 +477,7 @@ def generate_launch_description():
     declared_arguments.append(
         DeclareLaunchArgument(
             "reverse_ip",
-            default_value="192.168.1.103",
+            default_value="0.0.0.0",
             description="IP that will be used for the robot controller to communicate back to the driver.",
         )
     )
