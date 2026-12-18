@@ -6,12 +6,12 @@ services:
     privileged: true
     environment:
       DISPLAY: ${DISPLAY:-:0}
-      WAYLAND_DISPLAY: wayland-0
+      WAYLAND_DISPLAY: ${WAYLAND_DISPLAY:-}
       XDG_RUNTIME_DIR: /tmp
-      XAUTHORITY: /tmp/.Xauthority
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix
-      - ${XAUTHORITY:-${HOME}/.Xauthority}:/tmp/.Xauthority:ro
-      - ${XDG_RUNTIME_DIR:-/run/user/1000}/${WAYLAND_DISPLAY:-wayland-0}:/tmp/wayland-0
+      # Uncomment below only if running a Wayland session with valid XDG_RUNTIME_DIR/XAUTHORITY files:
+      # - ${XAUTHORITY:-${HOME}/.Xauthority}:/tmp/.Xauthority:ro
+      # - ${XDG_RUNTIME_DIR:-/run/user/1000}/${WAYLAND_DISPLAY:-wayland-0}:/tmp/wayland-0
       - /dev:/dev
       - /sys/bus/usb-serial:/sys/bus/usb-serial:ro

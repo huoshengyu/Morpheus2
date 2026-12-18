@@ -1,4 +1,5 @@
 ipykernel
+matplotlib
 modern_robotics
 numpy>=1.24,<2.0
 numpy-quaternion
@@ -8,6 +9,7 @@ pynput
 PyQt6
 pyserial
 pytest
+pyyaml
 readchar
 scipy>=1.12.0,<1.14.0
 setuptools

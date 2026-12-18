@@ -1,0 +1,48 @@
+name: Morpheus2 ROS 2 CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    container:
+      image: ros:jazzy-ros-base
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install system and rosdep dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            libnet1-dev \
+            libyaml-cpp-dev \
+            python3-pip \
+            python3-yaml
+          rosdep update --include-eol-distros
+          rosdep install -q -y -r --from-paths . --ignore-src
+
+      - name: Build and test Morpheus2 packages
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          mkdir -p /tmp/ci_ws
+          ln -s "$PWD" /tmp/ci_ws/src
+          cd /tmp/ci_ws
+          colcon build --symlink-install --packages-up-to \
+            morpheus_msgs morpheus_description morpheus_driver morpheus_moveit \
+            morpheus_sim morpheus_teleop morpheus_collision morpheus_spawner \
+            morpheus_haptics morpheus_trajectory morpheus_data morpheus_analysis \
+            morpheus_main
+          source install/setup.bash
+          colcon test --packages-select \
+            morpheus_msgs morpheus_description morpheus_driver morpheus_moveit \
+            morpheus_sim morpheus_teleop morpheus_collision morpheus_spawner \
+            morpheus_haptics morpheus_trajectory morpheus_data morpheus_analysis \
+            morpheus_main
+          colcon test-result --verbose

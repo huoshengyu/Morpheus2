@@ -2,7 +2,7 @@
 
 **ROS 2 Jazzy workspace for assistive robotics, robotic teleoperation, obstacle-aware haptic feedback, and human-robot interaction experiments.**
 
-> Morpheus2 is free software distributed under the terms of the GNU General Public License v3.0 (GPL-3.0-only). See the `COPYING` file for full license terms.
+> Morpheus2 is free software distributed under the terms of the GNU General Public License v3.0 or later (GPL-3.0-or-later). See the `COPYING` file for full license terms.
 >
 > Maintained by Brian Sanyu Huo ([bshuo@ucdavis.edu](mailto:bshuo@ucdavis.edu)) at the [HRVIP Lab](https://hrvip.ucdavis.edu/), UC Davis.
 >
@@ -47,14 +47,14 @@ The repository sits inside `/root/ros2_ws/src` in the Docker container and uses 
 | `morpheus_analysis` | Post-hoc CSV analysis and plotting utilities | `analysis.launch.py`, `scripts/analysis.py` |
 | `morpheus_msgs` | Custom `.msg`, `.srv`, and `.action` interfaces | — |
 
-Key submodules in `src/submodules/` include `FACTR_Teleop` (bilateral force-feedback leader-follower teleoperation), `gello_software`, `DynamixelSDK`, `onrobot_driver` / `onrobot_description`, `robotiq_ros`, and the Trossen/Universal Robots ROS 2 stacks.
+Key submodules in `src/submodules/` include `FACTR_Teleop` (bilateral force-feedback leader-follower teleoperation), `gello_software` (including vendored `DynamixelSDK`), `cartesian_controllers`, `onrobot_driver` / `onrobot_description`, `robotiq_ros`, and the Interbotix Trossen ROS 2 stacks (Universal Robots stacks `ur_robot_driver` / `ur_description` are installed via apt/rosdep).
 
 ---
 
 ## Installation & Docker Setup
 
 ### 1. Prerequisites
-- Install [Docker Engine / Docker Desktop](https://docs.docker.com/engine/install/) with NVIDIA Container Toolkit if using GPU acceleration.
+- Install [Docker Engine / Docker Desktop](https://docs.docker.com/engine/install/) with NVIDIA Container Toolkit (required by `compose.yml` GPU reservations).
 - Install [VS Code](https://code.visualstudio.com/download) with the **Docker** and **Dev Containers** / **Remote Development** extensions.
 
 ### 2. Clone Repository & Submodules
@@ -142,12 +142,15 @@ Key arguments and defaults:
 - `robot_ip` (default: `192.168.1.102`)
 - `use_mock_hardware` (`false` | `true`, default: `false` — follower robot mock hardware)
 - `use_sim_time` (`false` | `true`, default: `false`)
+- `robot_name` (default: `""` — optional ROS namespace)
+- `tf_prefix` (default: `""` — optional URDF/SRDF joint/link prefix)
 - `ee_type` (`""` | `robotiq` | `onrobot`, default: `""`)
 - `connection_type` (`tcp` | `serial`, default: `tcp` — OnRobot gripper connection type when `ee_type:=onrobot`)
-- `gripper_ip` (default: `192.168.1.1` — OnRobot Compute Box IP)
-- `gripper_port` (default: `502` — OnRobot Compute Box Modbus TCP port)
-- `tool_tcp_port` (default: `63352` — Robotiq socket/TCP port)
-- `controller` (`""` | `gamepad` | `ps4` | `xbox` | `xbox360` | `keyboard` | `leader_follower` | `factr`, default: `gamepad`)
+- `gripper_ip` (default: `""` — resolves to `192.168.1.1` for `onrobot` or `robot_ip` for `robotiq`)
+- `gripper_port` (default: `""` — resolves to `502` for OnRobot Modbus TCP or `63352` for Robotiq socket/TCP)
+- `tool_tcp_port` (default: `54321` — UR tool communication bridge TCP port)
+- `trajectory_controller` (default: `""` — defaults to `joint_trajectory_controller` in mock/sim or `scaled_joint_trajectory_controller` on real hardware)
+- `controller` (`""` | `none` | `gamepad` | `ps4` | `xbox` | `xbox360` | `keyboard` | `leader_follower` | `factr`, default: `gamepad`)
 - `frame_id` (default: `base_link`)
 - `use_mock_leader` (`""` | `false` | `true`, default: `""` — matches `use_mock_hardware` unless explicitly overridden)
 - `factr_config` (default: `ur5e.yaml` — YAML file in `factr_teleop/configs/`)
@@ -182,7 +185,8 @@ Key arguments and defaults:
 - `use_sim_time` (`false` | `true`, default: `false`)
 - `controller` (`gamepad` | `xbox` | `xbox360` | `ps4` | `keyboard` | `leader_follower` | `factr` | `none`, default: `gamepad`)
 - `frame_id` (defaults to `<robot_name>/base_link`)
-- `end_effector`
+- `end_effector` (defaults to `<robot_name>/ee_gripper_link`)
+- `factr_config` (default: `vx300s.yaml` — YAML file in `factr_teleop/configs/`)
 - `use_mock_leader` (`""` | `false` | `true`, default: `""` — matches `use_mock_hardware` unless explicitly overridden)
 - `sim_leader_gui` (`false` | `true`, default: `false`)
 - `collision` (`false` | `true`, default: `false`)
@@ -290,8 +294,9 @@ ros2 launch morpheus_trajectory goal_haptics.launch.py
 ros2 launch morpheus_trajectory trajectory.launch.py
 
 # Data recording (CSV & optional MCAP bag) and post-hoc analysis
-ros2 launch morpheus_data data.launch.py base_dir:=/root/ros2_ws/data record_csv:=true record_bag:=false subject_id:=subject_01 task_name:=teleoperation trial:=1
-ros2 launch morpheus_analysis analysis.launch.py
+ros2 launch morpheus_data data.launch.py namespace:=ur5e base_dir:=/root/ros2_ws/data record_csv:=true record_bag:=false subject_id:=subject_01 task_name:=teleoperation trial:=1
+ros2 launch morpheus_analysis analysis.launch.py filename:=/root/ros2_ws/data/<session>.csv
+ros2 run morpheus_analysis analysis.py /root/ros2_ws/data/<session>.csv --save --no-show
 
 # Gazebo Harmonic simulation
 ros2 launch morpheus_sim ur5e_gazebo.launch.py

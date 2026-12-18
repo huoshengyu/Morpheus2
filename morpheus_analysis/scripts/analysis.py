@@ -35,7 +35,7 @@ class Analysis:
     def __init__(self, filename: Optional[str] = None, out_dir: Optional[str] = None):
         if out_dir is None:
             out_dir = (
-                '/root/ros2_ws/src/morpheus_analysis/analysis'
+                '/root/ros2_ws/data/analysis'
                 if os.path.isdir('/root/ros2_ws')
                 else os.path.expanduser('~/morpheus_analysis')
             )
@@ -83,6 +83,20 @@ class Analysis:
         return pos, eff
 
     @staticmethod
+    def _parse_joy_cell(cell: Optional[str]) -> Tuple[List[float], List[int]]:
+        axes: List[float] = []
+        btns: List[int] = []
+        if not cell:
+            return axes, btns
+        axes_match = re.search(r'axes:\[([^\]]*)\]', cell)
+        btns_match = re.search(r'btns:\[([^\]]*)\]', cell)
+        if axes_match and axes_match.group(1):
+            axes = [float(v) for v in axes_match.group(1).split(';') if v]
+        if btns_match and btns_match.group(1):
+            btns = [int(float(v)) for v in btns_match.group(1).split(';') if v]
+        return axes, btns
+
+    @staticmethod
     def _parse_pose_cell(cell: str) -> Optional[np.ndarray]:
         if not cell:
             return None
@@ -113,7 +127,7 @@ class Analysis:
                     pass
 
         if scalar_cols:
-            plt.figure('Scalar Metrics')
+            fig = plt.figure('Scalar Metrics')
             for col in scalar_cols:
                 vals = []
                 for r in self.rows[:len(t)]:
@@ -129,6 +143,8 @@ class Analysis:
             plt.xlabel('Time (s)')
             plt.legend(loc='best')
             plt.tight_layout()
+            if save:
+                self.save_figure(fig, 'scalar_metrics.png')
 
         # 2. Plot joint states & collision torques (pos:[...]|eff:[...] payloads)
         joint_state_cols = [
@@ -144,16 +160,39 @@ class Analysis:
                 for idx, p in enumerate(parsed):
                     mat[idx, :len(p)] = p
                 fig_title = f'Collision Torques ({col})' if is_torque else f'Joint Positions ({col})'
-                plt.figure(fig_title)
+                fig = plt.figure(fig_title)
                 for j in range(max_joints):
                     plt.plot(t[:len(mat)], mat[:, j], label=f'joint_{j}')
                 plt.xlabel('Time (s)')
                 plt.ylabel('Torque (Nm)' if is_torque else 'Position (rad)')
                 plt.legend(loc='best')
                 plt.tight_layout()
+                if save:
+                    self.save_figure(fig, f'{col}.png')
 
-        # 3. Plot 3D end-effector pose trajectory from ee_pose columns
-        ee_pose_cols = [c for c in self.headers if c.endswith('ee_pose')]
+        # 2b. Plot joystick axes (axes:[...]|btns:[...] payloads)
+        joy_cols = [c for c in self.headers if c == 'joy' or c.endswith('_joy')]
+        for col in joy_cols:
+            parsed = [self._parse_joy_cell(r.get(col, ''))[0] for r in self.rows]
+            max_axes = max((len(p) for p in parsed), default=0)
+            if max_axes > 0:
+                mat = np.full((len(parsed), max_axes), np.nan)
+                for idx, p in enumerate(parsed):
+                    mat[idx, :len(p)] = p
+                fig = plt.figure(f'Joy Axes ({col})')
+                for a in range(max_axes):
+                    plt.plot(t[:len(mat)], mat[:, a], label=f'axis_{a}')
+                plt.xlabel('Time (s)')
+                plt.ylabel('Normalized Axis')
+                plt.legend(loc='best')
+                plt.tight_layout()
+                if save:
+                    self.save_figure(fig, f'{col}_axes.png')
+
+        # 3. Plot 3D pose trajectories from ee_pose and target_frame columns
+        ee_pose_cols = [
+            c for c in self.headers if c.endswith('ee_pose') or c.endswith('target_frame')
+        ]
         for col in ee_pose_cols:
             poses = [self._parse_pose_cell(r.get(col, '')) for r in self.rows]
             valid = [p for p in poses if p is not None]
@@ -213,6 +252,12 @@ class Analysis:
         else:
             plt.close('all')
 
+    def save_figure(self, fig: plt.Figure, out_name: str) -> None:
+        os.makedirs(self.out_dir, exist_ok=True)
+        out_path = os.path.join(self.out_dir, out_name)
+        fig.savefig(out_path, dpi=150)
+        print(f'Saved plot to {out_path}')
+
     def save_animation(self, ani: animation.FuncAnimation, out_name: str = 'trajectory.mp4') -> None:
         os.makedirs(self.out_dir, exist_ok=True)
         out_path = os.path.join(self.out_dir, out_name)
@@ -224,10 +269,10 @@ class Analysis:
 def main() -> None:
     parser = argparse.ArgumentParser(description='Analyze and plot Morpheus2 CSV recordings.')
     parser.add_argument('filename', help='Path to recorded CSV file')
-    parser.add_argument('--save', action='store_true', help='Save 3D animation as MP4')
+    parser.add_argument('--save', action='store_true', help='Save plots (PNG) and 3D animation (MP4)')
     parser.add_argument('--no-show', action='store_true', help='Skip interactive matplotlib window')
     default_out_dir = (
-        '/root/ros2_ws/src/morpheus_analysis/analysis'
+        '/root/ros2_ws/data/analysis'
         if os.path.isdir('/root/ros2_ws')
         else os.path.expanduser('~/morpheus_analysis')
     )
